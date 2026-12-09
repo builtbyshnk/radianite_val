@@ -5,7 +5,6 @@
   import DiscordCard from "@/components/discord-card.svelte"
   import LiveMatchHero from "@/components/live-match-hero.svelte"
   import OverlayCard from "@/components/overlay-card.svelte"
-  import QuickInfoCard from "@/components/quick-info-card.svelte"
   import StartupVeil from "@/components/startup-veil.svelte"
   import StatusBar from "@/components/status-bar.svelte"
   import TitleBar from "@/components/title-bar.svelte"
@@ -106,12 +105,6 @@
             now={r.now}
             onCheck={() => r.checkForUpdate()}
             onInstall={() => r.installAvailableUpdate()}
-          /><QuickInfoCard
-            overlay={r.overlayStatus}
-            rpc={r.rpcStatus}
-            snapshot={r.snapshot}
-            lastSync={r.lastSync}
-            now={r.now}
           />
         </div>
       </div>

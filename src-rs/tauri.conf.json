@@ -13,12 +13,12 @@
     "windows": [
       {
         "title": "Radianite",
-        "width": 1152,
-        "height": 768,
-        "minWidth": 1152,
+        "width": 1280,
+        "height": 960,
+        "minWidth": 1280,
         "minHeight": 700,
-        "maxWidth": 1280,
-        "maxHeight": 900,
+        "maxWidth": 1440,
+        "maxHeight": 1152,
         "maximizable": false,
         "backgroundColor": "#050505",
         "decorations": false

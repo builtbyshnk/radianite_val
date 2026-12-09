@@ -19,7 +19,7 @@ export function fitWindow(main: HTMLElement) {
 
           const style = getComputedStyle(main)
           const height = Math.min(
-            900,
+            1152,
             Math.max(
               700,
               Math.ceil(
@@ -31,9 +31,10 @@ export function fitWindow(main: HTMLElement) {
               ),
             ),
           )
-          await appWindow.setMinSize(new LogicalSize(1152, height))
-          if (window.innerHeight !== height)
-            await appWindow.setSize(new LogicalSize(window.innerWidth, height))
+          await appWindow.setMinSize(new LogicalSize(1280, height))
+          const width = Math.max(1280, window.innerWidth)
+          if (window.innerHeight !== height || window.innerWidth !== width)
+            await appWindow.setSize(new LogicalSize(width, height))
         })
         .catch(console.error)
     }, 100)
