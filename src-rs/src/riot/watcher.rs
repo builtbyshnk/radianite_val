@@ -1213,26 +1213,23 @@ fn normalize_live_snapshot(
     }
 
     let score = presence.and_then(|presence| {
-        let ally = first_u32(
+        [
+            &presence["matchPresenceData"],
+            &presence["partyPresenceData"],
             presence,
-            &[
-                &["matchPresenceData", "partyOwnerMatchScoreAllyTeam"],
-                &["partyOwnerMatchScoreAllyTeam"],
-            ],
-        )?;
-        let enemy = first_u32(
-            presence,
-            &[
-                &["matchPresenceData", "partyOwnerMatchScoreEnemyTeam"],
-                &["partyOwnerMatchScoreEnemyTeam"],
-            ],
-        )?;
-        Some(ScoreSnapshot { ally, enemy })
+        ]
+        .into_iter()
+        .find_map(|source| {
+            let ally = u32_path(source, &["partyOwnerMatchScoreAllyTeam"])?;
+            let enemy = u32_path(source, &["partyOwnerMatchScoreEnemyTeam"])?;
+            Some(ScoreSnapshot { ally, enemy })
+        })
     });
 
     let queue_key = queue_id.as_deref().map(normalize_queue_key);
 
     LiveSnapshot {
+        teammates: Vec::new(),
         phase,
         is_idle: presence.is_some_and(|presence| {
             presence.get("isIdle").and_then(Value::as_bool) == Some(true)
@@ -1698,6 +1695,26 @@ mod tests {
         assert_eq!(snapshot.party.size, Some(2));
         assert_eq!(snapshot.match_id.as_deref(), Some("live-match"));
         assert_eq!(snapshot.score.expect("score").ally, 7);
+    }
+
+    #[test]
+    fn reads_live_score_from_party_presence_without_mixing_sources() {
+        let presence = json!({
+            "matchPresenceData": {
+                "sessionLoopState": "INGAME",
+                "gameScoreType": "Rounds",
+                "partyOwnerMatchScoreAllyTeam": 0
+            },
+            "partyPresenceData": {
+                "partyOwnerMatchScoreAllyTeam": 12,
+                "partyOwnerMatchScoreEnemyTeam": 5
+            }
+        });
+        let snapshot =
+            normalize_live_snapshot(Some(&presence), PlayerIdentity::default(), None, None, None);
+        assert_eq!(snapshot.phase, MatchPhase::Ingame);
+        let score = snapshot.score.expect("party presence score");
+        assert_eq!((score.ally, score.enemy), (12, 5));
     }
 
     #[test]
