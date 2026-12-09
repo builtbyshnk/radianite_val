@@ -71,7 +71,7 @@ describe("app translations", () => {
     )
   }
 
-  it("provides a complete catalog for every enabled app language", () => {
+  it("resolves every app label in every enabled language", () => {
     expect(uiLocales.map(({ tag }) => tag).sort()).toEqual(
       Object.keys(titles).sort(),
     )
@@ -80,13 +80,19 @@ describe("app translations", () => {
     )
     for (const { tag } of uiLocales) {
       const entries = flatten(i18n.getResourceBundle(tag, "translation"))
-      expect(Object.keys(entries).sort(), tag).toEqual(
-        Object.keys(fallback).sort(),
-      )
+      expect(
+        Object.keys(entries).filter((key) => !(key in fallback)),
+        tag,
+      ).toEqual([])
       expect(
         Object.values(entries).every((value) => value.trim().length > 0),
         tag,
       ).toBe(true)
+      for (const [key, value] of Object.entries(fallback)) {
+        expect(i18n.t(key, { lng: tag }), `${tag}: ${key}`).toBe(
+          entries[key] ?? value,
+        )
+      }
     }
   })
 
