@@ -8,6 +8,7 @@ mod localization;
 mod overlay;
 mod riot;
 mod settings;
+mod voice_overlay;
 
 // Missing community translation keys fall back to this English catalog.
 rust_i18n::i18n!("locales", fallback = "en-US");
@@ -78,6 +79,10 @@ pub fn run() {
                 tauri_plugin_window_state::Builder::new()
                     .with_state_flags(StateFlags::SIZE | StateFlags::POSITION)
                     .skip_initial_state("main")
+                    .with_denylist(&[
+                        voice_overlay::streamkit::WINDOW_LABEL,
+                        voice_overlay::streamkit::SETUP_LABEL,
+                    ])
                     .build(),
             )
             .plugin(
@@ -133,6 +138,13 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            voice_overlay::streamkit::streamkit_get_status,
+            voice_overlay::streamkit::streamkit_open_setup,
+            voice_overlay::streamkit::streamkit_show,
+            voice_overlay::streamkit::streamkit_hide,
+            voice_overlay::voice_set_mapping,
+            voice_overlay::voice_get_screen_position,
+            voice_overlay::voice_set_screen_position,
             commands::release_get_notes,
             commands::app_get_snapshot,
             commands::app_support_report,

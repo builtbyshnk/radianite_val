@@ -85,6 +85,9 @@ pub trait EventSource {
 }
 
 pub struct PollingEventSource {
+    teammate_names: std::collections::HashMap<String, String>,
+    teammate_match: Option<String>,
+    last_teammate_names: Option<Instant>,
     paths: LockfilePaths,
     riot_installs_exists: bool,
     last_install_check: Instant,
@@ -153,6 +156,7 @@ struct PhaseProbe {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct CoregameMetadata {
+    teammates: Vec<crate::voice_overlay::Teammate>,
     match_id: String,
     map_id: Option<String>,
     agent_id: Option<String>,
@@ -171,12 +175,14 @@ impl CoregameMetadata {
 
         Self {
             match_id: match_id.to_string(),
+            teammates: crate::voice_overlay::extract_teammates(value, puuid),
             map_id: str_path(value, &["MapID"]),
             agent_id: player.and_then(|player| str_path(player, &["CharacterID"])),
         }
     }
 
     fn apply(&self, snapshot: &mut LiveSnapshot) {
+        snapshot.teammates.clone_from(&self.teammates);
         if self.map_id.is_some() {
             snapshot.map_id.clone_from(&self.map_id);
         }
@@ -215,6 +221,9 @@ impl PollingEventSource {
     ) -> Self {
         let paths = default_paths();
         Self {
+            teammate_names: std::collections::HashMap::new(),
+            teammate_match: None,
+            last_teammate_names: None,
             riot_installs_exists: paths
                 .riot_installs_path
                 .as_ref()
@@ -458,6 +467,7 @@ impl PollingEventSource {
                 .await;
             live_snapshot.rank = self.cached_rank.clone();
             self.enrich_phase(client, &puuid, &mut live_snapshot).await;
+            self.enrich_teammate_names(client, &mut live_snapshot).await;
         }
         if let Some(content) = &self.content {
             if live_snapshot.phase == MatchPhase::Range {
@@ -467,6 +477,13 @@ impl PollingEventSource {
                     .and_then(|codename| content.agent_id_for_codename(codename))
                 {
                     live_snapshot.agent_id = Some(agent_id.to_string());
+                    for teammate in live_snapshot
+                        .teammates
+                        .iter_mut()
+                        .filter(|player| player.is_self)
+                    {
+                        teammate.agent_id.clone_from(&live_snapshot.agent_id);
+                    }
                 }
             }
             enrich_content_names(&mut live_snapshot, content);
@@ -504,6 +521,46 @@ impl PollingEventSource {
             .riot_installs_path
             .as_ref()
             .is_some_and(|path| path.is_file());
+    }
+
+    async fn enrich_teammate_names(
+        &mut self,
+        client: &ValorantClient,
+        snapshot: &mut LiveSnapshot,
+    ) {
+        if self.teammate_match != snapshot.match_id {
+            self.teammate_match.clone_from(&snapshot.match_id);
+            self.teammate_names.clear();
+            self.last_teammate_names = None;
+        }
+        let missing: Vec<_> = snapshot
+            .teammates
+            .iter()
+            .filter(|player| !self.teammate_names.contains_key(&player.id))
+            .map(|player| player.id.clone())
+            .collect();
+        if !missing.is_empty()
+            && self
+                .last_teammate_names
+                .is_none_or(|time| time.elapsed() >= Duration::from_secs(30))
+        {
+            self.last_teammate_names = Some(Instant::now());
+            if let Ok(Value::Array(names)) = client.player_names(&missing).await {
+                for name in names {
+                    if let (Some(id), Some(game), Some(tag)) = (
+                        name["Subject"].as_str(),
+                        name["GameName"].as_str(),
+                        name["TagLine"].as_str(),
+                    ) {
+                        self.teammate_names
+                            .insert(id.to_string(), format!("{game}#{tag}"));
+                    }
+                }
+            }
+        }
+        for player in &mut snapshot.teammates {
+            player.name = self.teammate_names.get(&player.id).cloned();
+        }
     }
 
     fn read_lockfile(&mut self) -> Result<RiotLockfile, String> {
@@ -1405,6 +1462,7 @@ async fn enrich_pregame_match(
     if let Some(player) = player {
         snapshot.agent_id = str_path(player, &["CharacterID"]).or(snapshot.agent_id.take());
     }
+    snapshot.teammates = crate::voice_overlay::extract_teammates(&match_data, puuid);
 }
 
 fn first_str(value: &Value, paths: &[&[&str]]) -> Option<String> {
@@ -1793,7 +1851,13 @@ mod tests {
                 snapshot.agent_id.as_deref(),
                 Some("ddd5a15c-4fbe-42fa-3789-11a55ca5ee04")
             );
-            println!("Range agent: Hush");
+            let own_player = snapshot
+                .teammates
+                .iter()
+                .find(|player| player.is_self)
+                .expect("local Range player");
+            assert_eq!(own_player.agent_id, snapshot.agent_id);
+            println!("Range agent: Hush; local teammate agent: Hush");
         }
     }
 

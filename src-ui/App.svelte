@@ -3,6 +3,7 @@
   import { Toaster } from "@/components/ui/sonner"
   import CoreStatusCard from "@/components/core-status-card.svelte"
   import DiscordCard from "@/components/discord-card.svelte"
+  import VoiceOverlayCard from "@/components/voice-overlay-card.svelte"
   import LiveMatchHero from "@/components/live-match-hero.svelte"
   import OverlayCard from "@/components/overlay-card.svelte"
   import StartupVeil from "@/components/startup-veil.svelte"
@@ -97,7 +98,8 @@
             busy={r.busy}
             onToggle={r.toggleRpc}
             now={r.now}
-          /><UpdatesCard
+          /><VoiceOverlayCard />
+          <UpdatesCard
             updater={r.updater}
             version={r.appVersion}
             canInstall={Boolean(r.availableUpdate)}

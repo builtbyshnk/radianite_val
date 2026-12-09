@@ -315,5 +315,25 @@
   "errors": {
     "generic": "Terjadi kesalahan",
     "withDetail": "{{message}}: {{detail}}"
+  },
+  "voice": {
+    "matchPlayer": "Pemain Valorant untuk {{name}}",
+    "automatic": "Otomatis",
+    "savedPlayer": "Pemain tersimpan (tidak dalam pertandingan)",
+    "showOnScreen": "Tampilkan di layar",
+    "hideOnScreen": "Sembunyikan dari layar",
+    "settingsTitle": "Overlay Suara Discord",
+    "settingsDescription": "Sesuaikan tampilan overlay suara di layarmu.",
+    "positionTitle": "Posisi di layar",
+    "positionDescription": "Pilih tempat peserta muncul. Klik posisi di monitor untuk memindahkan overlay.",
+    "positionHint": "Perubahan langsung diterapkan ke layar utama dan disimpan untuk penggunaan berikutnya. Gunakan mode berjendela atau layar penuh tanpa bingkai.",
+    "positions": {
+      "topLeft": "Kiri atas",
+      "topRight": "Kanan atas",
+      "leftCenter": "Kiri tengah",
+      "rightCenter": "Kanan tengah",
+      "bottomLeft": "Kiri bawah",
+      "bottomRight": "Kanan bawah"
+    }
   }
 }

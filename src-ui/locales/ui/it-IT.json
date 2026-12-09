@@ -315,5 +315,25 @@
   "errors": {
     "generic": "Si è verificato un problema",
     "withDetail": "{{message}}: {{detail}}"
+  },
+  "voice": {
+    "matchPlayer": "Giocatore Valorant per {{name}}",
+    "automatic": "Automatico",
+    "savedPlayer": "Giocatore salvato (non in partita)",
+    "showOnScreen": "Mostra sullo schermo",
+    "hideOnScreen": "Nascondi dallo schermo",
+    "settingsTitle": "Overlay vocale Discord",
+    "settingsDescription": "Regola l'aspetto dell'overlay vocale sullo schermo.",
+    "positionTitle": "Posizione sullo schermo",
+    "positionDescription": "Scegli dove visualizzare i partecipanti. Fai clic su una posizione nel monitor per spostare l'overlay.",
+    "positionHint": "Le modifiche si applicano subito allo schermo principale e vengono salvate per la prossima volta. Usa la modalità finestra o schermo intero senza bordi.",
+    "positions": {
+      "topLeft": "In alto a sinistra",
+      "topRight": "In alto a destra",
+      "leftCenter": "Al centro a sinistra",
+      "rightCenter": "Al centro a destra",
+      "bottomLeft": "In basso a sinistra",
+      "bottomRight": "In basso a destra"
+    }
   }
 }

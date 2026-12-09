@@ -315,5 +315,25 @@
   "errors": {
     "generic": "Ein Fehler ist aufgetreten",
     "withDetail": "{{message}}: {{detail}}"
+  },
+  "voice": {
+    "matchPlayer": "Valorant player for {{name}}",
+    "automatic": "Automatic",
+    "savedPlayer": "Saved player (not in match)",
+    "showOnScreen": "Show on screen",
+    "hideOnScreen": "Hide on screen",
+    "settingsTitle": "Discord Voice Overlay",
+    "settingsDescription": "Adjust how the voice overlay appears on your screen.",
+    "positionTitle": "On-screen position",
+    "positionDescription": "Choose where the overlay appears on your screen.",
+    "positionHint": "Changes apply immediately on your primary display and are saved for next time. Use windowed or borderless fullscreen.",
+    "positions": {
+      "topLeft": "Top left",
+      "topRight": "Top right",
+      "leftCenter": "Left centre",
+      "rightCenter": "Right centre",
+      "bottomLeft": "Bottom left",
+      "bottomRight": "Bottom right"
+    }
   }
 }

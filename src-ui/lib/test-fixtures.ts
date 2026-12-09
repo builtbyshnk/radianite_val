@@ -136,6 +136,17 @@ const presentation: ValorantPresentation = {
 }
 
 export function installTestFixture() {
+  const streamKit = {
+    url: null as string | null,
+    visible: false,
+  }
+  const voice = {
+    teammates: [
+      { id: "fixture-player", name: "Alex#1234", agentId: null, isSelf: false },
+    ],
+    mappings: {} as Record<string, string>,
+    screenPosition: "left-center",
+  }
   mockWindows("main")
   mockIPC(
     async (command, payload) => {
@@ -143,6 +154,48 @@ export function installTestFixture() {
         return new Promise(() => undefined)
       }
       switch (command) {
+        case "streamkit_open_setup":
+          return null
+        case "streamkit_get_status":
+          return {
+            ...streamKit,
+            participants: streamKit.visible
+              ? [{ id: "123", name: "Alex", speaking: true }]
+              : [],
+            teammates: voice.teammates,
+            mappings: voice.mappings,
+          }
+        case "streamkit_show": {
+          const { url } = payload as { url: string }
+          if (
+            !/^https:\/\/streamkit\.discord\.com\/overlay\/voice\/\d+\/\d+(?:\?|$)/.test(
+              url,
+            )
+          )
+            throw new Error(
+              "Paste an official Discord StreamKit voice widget link.",
+            )
+          streamKit.url = url
+          streamKit.visible = true
+          return url
+        }
+        case "streamkit_hide":
+          streamKit.visible = false
+          return null
+        case "voice_get_screen_position":
+          return voice.screenPosition
+        case "voice_set_screen_position":
+          voice.screenPosition = (payload as { position: string }).position
+          return null
+        case "voice_set_mapping": {
+          const { discordId, playerId } = payload as {
+            discordId: string
+            playerId: string | null
+          }
+          if (playerId) voice.mappings[discordId] = playerId
+          else delete voice.mappings[discordId]
+          return null
+        }
         case "plugin:app|version":
           return "0.1.6"
         case "settings_initialize":

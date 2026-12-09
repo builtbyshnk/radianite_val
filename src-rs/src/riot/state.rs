@@ -162,6 +162,8 @@ impl OverlayStatus {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LiveSnapshot {
+    #[serde(default)]
+    pub teammates: Vec<crate::voice_overlay::Teammate>,
     pub phase: MatchPhase,
     pub is_idle: bool,
     pub is_valid: bool,

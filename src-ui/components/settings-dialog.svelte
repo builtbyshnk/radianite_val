@@ -13,6 +13,7 @@
   import IconRefresh from "@solar-icons/svelte/bold/refresh"
   import IconShield from "@solar-icons/svelte/bold/shield-check"
   import DonateSettings from "@/components/donate-settings.svelte"
+  import VoiceOverlaySettings from "@/components/voice-overlay-settings.svelte"
   import UpdatesCard from "@/components/updates-card.svelte"
   import * as Dialog from "@/components/ui/dialog"
   import * as Select from "@/components/ui/select"
@@ -35,6 +36,7 @@
     | "appearance"
     | "overlay"
     | "discord"
+    | "voice"
     | "updates"
     | "support"
     | "donate"
@@ -122,6 +124,7 @@
     { id: "appearance", key: "settings.nav.appearance", icon: IconPalette },
     { id: "overlay", key: "settings.nav.overlay", icon: IconBroadcast },
     { id: "discord", key: "settings.nav.discord", icon: DiscordIcon },
+    { id: "voice", key: "voice.settingsTitle", icon: DiscordIcon },
     { id: "updates", key: "updates.title", icon: IconRefresh },
     { id: "support", key: "settings.supportTitle", icon: IconShield },
     { id: "donate", key: "settings.nav.donate", icon: IconHeart },
@@ -341,6 +344,11 @@
                     (value) => onSetSetting("rpcHideElapsed", value),
                   )}
                 </div>
+              {:else if active === "voice"}{@render Heading(
+                  locale.t("voice.settingsTitle"),
+                  locale.t("voice.settingsDescription"),
+                )}
+                <VoiceOverlaySettings />
               {:else if active === "updates"}{@render Heading(
                   locale.t("updates.title"),
                   locale.t("settings.updatesDescription"),

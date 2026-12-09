@@ -315,5 +315,39 @@
   "errors": {
     "generic": "Something went wrong",
     "withDetail": "{{message}}: {{detail}}"
+  },
+  "voice": {
+    "streamKitTitle": "Discord Voice Overlay",
+    "streamKitOpen": "Choose voice channel",
+    "streamKitLink": "StreamKit voice widget link",
+    "streamKitSetup": "Set up StreamKit",
+    "streamKitChangeLink": "Paste link",
+    "streamKitSaveShow": "Save & show overlay",
+    "streamKitEmpty": "No voice channel linked",
+    "streamKitReady": "Overlay hidden",
+    "streamKitSetupHint": "Link a Discord voice channel to show speakers with their VALORANT agent portraits.",
+    "streamKitHiddenHint": "Your voice channel is saved. Show the overlay to see who’s speaking.",
+    "streamKitVisible": "Overlay on screen",
+    "streamKitInstructions": "Paste a voice widget link from Discord StreamKit to use it in Radianite.",
+    "streamKitWaiting": "Waiting for participants. Make sure Discord Desktop is open and the selected channel is active.",
+    "streamKitMapping": "Radianite matches names when it can. Select a Valorant player to save a match for that Discord user.",
+    "matchPlayer": "Valorant player for {{name}}",
+    "automatic": "Automatic",
+    "savedPlayer": "Saved player (not in match)",
+    "showOnScreen": "Show on screen",
+    "hideOnScreen": "Hide on screen",
+    "settingsTitle": "Discord Voice Overlay",
+    "settingsDescription": "Adjust how the voice overlay appears on your screen.",
+    "positionTitle": "On-screen position",
+    "positionDescription": "Choose where the overlay appears on your screen.",
+    "positionHint": "Changes apply immediately on your primary display and are saved for next time. Use windowed or borderless fullscreen.",
+    "positions": {
+      "topLeft": "Top left",
+      "topRight": "Top right",
+      "leftCenter": "Left centre",
+      "rightCenter": "Right centre",
+      "bottomLeft": "Bottom left",
+      "bottomRight": "Bottom right"
+    }
   }
 }

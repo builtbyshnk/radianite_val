@@ -315,5 +315,25 @@
   "errors": {
     "generic": "Coś poszło nie tak",
     "withDetail": "{{message}}: {{detail}}"
+  },
+  "voice": {
+    "matchPlayer": "Gracz Valorant dla {{name}}",
+    "automatic": "Automatycznie",
+    "savedPlayer": "Zapisany gracz (poza meczem)",
+    "showOnScreen": "Pokaż na ekranie",
+    "hideOnScreen": "Ukryj na ekranie",
+    "settingsTitle": "Nakładka głosowa Discord",
+    "settingsDescription": "Dostosuj wygląd nakładki głosowej na ekranie.",
+    "positionTitle": "Położenie na ekranie",
+    "positionDescription": "Wybierz, gdzie pojawiają się uczestnicy. Kliknij pozycję na monitorze, aby przenieść nakładkę.",
+    "positionHint": "Zmiany są natychmiast stosowane na głównym ekranie i zapisywane na przyszłość. Używaj trybu okna lub pełnego ekranu bez ramek.",
+    "positions": {
+      "topLeft": "Lewy górny róg",
+      "topRight": "Prawy górny róg",
+      "leftCenter": "Środek po lewej",
+      "rightCenter": "Środek po prawej",
+      "bottomLeft": "Lewy dolny róg",
+      "bottomRight": "Prawy dolny róg"
+    }
   }
 }

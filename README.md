@@ -33,6 +33,19 @@ https://github.com/user-attachments/assets/a1ddc6f4-0a2a-436f-9b3a-757de45a6a6d
 
 No Riot developer key, no external VALORANT API key, and no cloud account is required for the basic local workflow.
 
+### Discord StreamKit Voice Overlay
+
+The voice overlay uses Discord's official StreamKit widget to show who is speaking in a server voice channel. Radianite swaps in live VALORANT agent icons for matched players.
+
+1. Open Discord Desktop and join a server voice channel.
+2. Click **Choose voice channel** on Radianite’s Discord Voice Overlay card. Approve StreamKit in Discord if prompted, then select your server and voice channel in the setup window.
+3. Click **Use this channel in Radianite** to save the selection and show the overlay. Use **Choose voice channel** again to switch later. If you already have a widget URL, use **Paste link**.
+4. Enter agent selection or a match. Radianite matches your own account and teammates with unique matching names. Use the player dropdown to save a match when names differ. Unmatched users keep their Discord avatars.
+
+The widget runs in a transparent, always-on-top, click-through window. Change its position under **Settings → Discord Voice Overlay**. Use windowed or borderless fullscreen. For OBS, paste the original StreamKit link as a Browser Source to show Discord's standard voice widget.
+
+Users authorize Discord's StreamKit app once. The on-screen setup requires no Radianite OAuth secret, Discord developer account, or Cloudflare token exchange. See [Discord's StreamKit guide](https://support.discord.com/hc/en-us/articles/223415707-Using-Discord-s-OBS-Streamkit-Overlay).
+
 ## Prerequisites
 
 - Microsoft Windows 10 or above

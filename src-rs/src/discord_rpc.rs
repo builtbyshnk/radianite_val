@@ -12,7 +12,7 @@ use crate::riot::{
     valorant_client::ValorantContent,
 };
 
-const DEFAULT_DISCORD_APP_ID: &str = "1520041097945153566";
+pub(crate) const DEFAULT_DISCORD_APP_ID: &str = "1520041097945153566";
 const DEFAULT_GITHUB_URL: &str = "https://get.radcolor.dev/radianite";
 
 #[derive(Debug, Clone)]
@@ -909,6 +909,7 @@ mod tests {
 
     fn snapshot(phase: MatchPhase) -> LiveSnapshot {
         LiveSnapshot {
+            teammates: Vec::new(),
             phase,
             is_idle: false,
             is_valid: true,

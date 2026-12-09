@@ -24,6 +24,7 @@ use crate::{
 
 #[derive(Clone)]
 pub struct AppState {
+    pub voice: crate::voice_overlay::VoiceOverlay,
     inner: Arc<RwLock<AppInner>>,
     monitor: Arc<Mutex<Option<MonitorHandle>>>,
     discord: Arc<Mutex<DiscordRpcManager>>,
@@ -66,6 +67,7 @@ impl AppState {
         let diagnostics = DiagnosticSnapshot::empty(status.clone());
 
         Self {
+            voice: crate::voice_overlay::VoiceOverlay::default(),
             inner: Arc::new(RwLock::new(AppInner {
                 status,
                 diagnostics,
@@ -430,6 +432,7 @@ mod tests {
 
     fn snapshot(phase: MatchPhase) -> LiveSnapshot {
         LiveSnapshot {
+            teammates: Vec::new(),
             phase,
             is_idle: false,
             is_valid: true,

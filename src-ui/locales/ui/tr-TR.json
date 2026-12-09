@@ -315,5 +315,25 @@
   "errors": {
     "generic": "Bir sorun oluştu",
     "withDetail": "{{message}}: {{detail}}"
+  },
+  "voice": {
+    "matchPlayer": "{{name}} için Valorant oyuncusu",
+    "automatic": "Otomatik",
+    "savedPlayer": "Kayıtlı oyuncu (maçta değil)",
+    "showOnScreen": "Ekranda göster",
+    "hideOnScreen": "Ekranda gizle",
+    "settingsTitle": "Discord ses katmanı",
+    "settingsDescription": "Ses katmanının ekranında nasıl görüneceğini ayarla.",
+    "positionTitle": "Ekrandaki konum",
+    "positionDescription": "Katılımcıların nerede görüneceğini seç. Katmanı taşımak için monitörde bir konuma tıkla.",
+    "positionHint": "Değişiklikler ana ekranına hemen uygulanır ve bir sonraki kullanım için kaydedilir. Pencereli veya kenarlıksız tam ekran kullan.",
+    "positions": {
+      "topLeft": "Sol üst",
+      "topRight": "Sağ üst",
+      "leftCenter": "Sol orta",
+      "rightCenter": "Sağ orta",
+      "bottomLeft": "Sol alt",
+      "bottomRight": "Sağ alt"
+    }
   }
 }

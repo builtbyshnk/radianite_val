@@ -243,6 +243,7 @@ mod tests {
 
     fn live_snapshot() -> LiveSnapshot {
         LiveSnapshot {
+            teammates: Vec::new(),
             phase: MatchPhase::Menus,
             is_idle: false,
             is_valid: true,

@@ -315,5 +315,25 @@
   "errors": {
     "generic": "Đã xảy ra lỗi",
     "withDetail": "{{message}}: {{detail}}"
+  },
+  "voice": {
+    "matchPlayer": "Người chơi Valorant cho {{name}}",
+    "automatic": "Tự động",
+    "savedPlayer": "Người chơi đã lưu (không trong trận)",
+    "showOnScreen": "Hiện trên màn hình",
+    "hideOnScreen": "Ẩn khỏi màn hình",
+    "settingsTitle": "Lớp phủ thoại Discord",
+    "settingsDescription": "Điều chỉnh cách lớp phủ thoại xuất hiện trên màn hình.",
+    "positionTitle": "Vị trí trên màn hình",
+    "positionDescription": "Chọn vị trí hiển thị người tham gia. Nhấp vào một vị trí trên màn hình minh họa để di chuyển lớp phủ.",
+    "positionHint": "Thay đổi áp dụng ngay trên màn hình chính và được lưu cho lần sau. Dùng chế độ cửa sổ hoặc toàn màn hình không viền.",
+    "positions": {
+      "topLeft": "Trên cùng bên trái",
+      "topRight": "Trên cùng bên phải",
+      "leftCenter": "Giữa bên trái",
+      "rightCenter": "Giữa bên phải",
+      "bottomLeft": "Dưới cùng bên trái",
+      "bottomRight": "Dưới cùng bên phải"
+    }
   }
 }

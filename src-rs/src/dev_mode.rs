@@ -19,6 +19,7 @@ impl MockSource {
             tick: 0,
             seed: chrono::Utc::now().timestamp_micros() as u64,
             snapshot: LiveSnapshot {
+                teammates: Vec::new(),
                 phase: MatchPhase::Menus,
                 is_idle: false,
                 is_valid: true,

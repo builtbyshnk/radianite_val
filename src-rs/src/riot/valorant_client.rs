@@ -143,6 +143,20 @@ impl ValorantClient {
             .await
     }
 
+    pub async fn player_names(&self, ids: &[String]) -> Result<Value, ValorantHttpError> {
+        self.client
+            .put(format!("{}/name-service/v2/players", self.pd_base()))
+            .headers(self.headers()?)
+            .json(ids)
+            .send()
+            .await
+            .and_then(reqwest::Response::error_for_status)
+            .map_err(|_| ValorantHttpError::transport("Player names unavailable"))?
+            .json()
+            .await
+            .map_err(|_| ValorantHttpError::transport("Invalid player names response"))
+    }
+
     pub async fn pregame_match(&self, match_id: &str) -> Result<Value, ValorantHttpError> {
         self.get_value(self.glz_base(), &format!("/pregame/v1/matches/{match_id}"))
             .await
