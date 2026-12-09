@@ -11,6 +11,8 @@ node_modules
 dist
 dist-ssr
 .wrangler
+.dev.vars
+.dev.vars.*
 *.local
 .updater-private.key
 .updater-private.key.pub
@@ -18,6 +20,7 @@ dist-ssr
 discord-assets
 scripts/*
 !scripts/radianite-site-worker.ts
+!scripts/radianite-site-worker.test.ts
 !scripts/validate-locales.ts
 !scripts/generate-icons.ts
 
