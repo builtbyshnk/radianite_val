@@ -18,7 +18,7 @@ struct Locale {
 }
 
 static LOCALES: LazyLock<LocaleRegistry> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("../../locale-registry.json"))
+    serde_json::from_str(include_str!("../translations/locale-registry.json"))
         .expect("locale registry must be valid")
 });
 

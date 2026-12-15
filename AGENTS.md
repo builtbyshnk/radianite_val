@@ -75,43 +75,16 @@ These instructions apply to the whole repository. If a deeper `AGENT.md` is adde
 
 ## Project Shape
 
-- Radianite is a native desktop app built with Rust, GPUI, and GPUI Kit.
-- The original Vite/Svelte dashboard lives in `src-ui/` as the visual reference and source of the shared UI translations.
-- The Cargo project lives in `src-rs/`. The native desktop UI lives in `src-rs/src/dashboard/` and `src-rs/src/dashboard.rs`.
-- Static web assets live in `public/`.
-- Desktop artwork and fonts live in `src-rs/icons/` and `src-rs/fonts/`.
+- Radianite is a native Rust desktop app built with GPUI and GPUI Kit.
+- The Cargo crate lives in `src-rs/`. Keep native UI code in `src-rs/src/dashboard.rs` and `src-rs/src/dashboard/`.
+- Keep Riot integration code under `src-rs/src/riot/`.
+- Keep native assets and UI translations in `src-rs/assets/` and `src-rs/translations/`. Tray and Discord translations live in `src-rs/locales/`.
+- The public website lives in `docs/`. The browser client for the OBS overlay lives in `src-rs/src/overlay/`.
 - CI lives in `.github/workflows/`.
-- Local agent/skill configuration lives in `.agents/` and `.codex/`.
-- Build output and dependencies such as `dist/`, `node_modules/`, and `src-rs/target/` are generated and should not be edited directly.
-
-## Directory Structure Rules
-
-- Keep Svelte application code under `src-ui/`.
-- Put reusable Svelte UI primitives in `src-ui/components/`.
-- Put shared frontend helpers in `src-ui/lib/`.
-- Keep frontend assets that are imported by Svelte under `src-ui/assets/`; keep browser-served static assets under `public/`.
-- Keep the desktop UI, app state, integrations, and platform code under `src-rs/src/`.
-- Keep Riot client integration code under `src-rs/src/riot/`.
-- Do not create new top-level source directories unless the change genuinely needs a new ownership boundary.
-- Prefer the existing `@/` alias for imports from `src-ui`.
-
-## Desktop and web code
-
-Use Rust for the desktop app and its integrations. Keep the OBS Browser Source client under `src-rs/src/overlay/` and the public website under `docs/`.
-
-## Package And Tooling
-
-- Use Bun for JavaScript package management and scripts. The lockfile is `bun.lock`.
-- Do not add `package-lock.json`, `yarn.lock`, or `pnpm-lock.yaml`.
-- Use Cargo for Rust dependencies and keep `src-rs/Cargo.lock` committed.
-- Use the existing Vite configuration for the Svelte reference and website tooling.
 
 ## Build, Test, And Verify
 
-- Frontend typecheck/build: `bun run build`.
-- Native desktop entrypoint: `cargo run --manifest-path src-rs/Cargo.toml`. Add `-- --mock` to preview mock VALORANT data in debug builds.
-- Rust formatting check from `src-rs/`: `cargo fmt --check`.
-- Rust lint from `src-rs/`: `cargo clippy -- -D warnings`.
-- Rust tests from `src-rs/`: `cargo test`.
-- For changes that touch both frontend and backend behavior, run the relevant frontend and Rust checks when practical.
-- If a check cannot be run locally, mention that clearly in the final response.
+- Run the app with `cargo run --manifest-path src-rs/Cargo.toml`.
+- Use `cargo fmt --check`, `cargo clippy --locked -- -D warnings`, and `cargo test --locked` from `src-rs/`.
+- Commit dependency updates to `src-rs/Cargo.lock`. Treat Cargo target directories as generated output.
+- Check website routing with `wrangler dev` when changing the website or its Cloudflare configuration.

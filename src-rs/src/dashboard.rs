@@ -92,11 +92,11 @@ impl Dashboard {
             snapshot: None,
             mark: Arc::new(Image::from_bytes(
                 ImageFormat::Png,
-                include_bytes!("../../public/app-icon.png").to_vec(),
+                include_bytes!("../icons/128x128.png").to_vec(),
             )),
             title_mark: Arc::new(Image::from_bytes(
                 ImageFormat::Svg,
-                include_bytes!("../../src-ui/assets/app-mark.svg").to_vec(),
+                include_bytes!("../assets/app-mark.svg").to_vec(),
             )),
             presentation: None,
             artwork_key: None,
@@ -937,46 +937,44 @@ fn mono(cx: &App) -> Div {
 }
 fn discord_icon() -> Icon {
     Icon::default()
-        .data(include_bytes!(
-            "../../src-ui/assets/discord/discord-symbol-white.svg"
-        ))
+        .data(include_bytes!("../assets/discord/discord-symbol-white.svg"))
         .small()
 }
 fn obs_icon() -> Icon {
     Icon::default()
-        .data(include_bytes!("../../src-ui/assets/obs-studio.svg"))
+        .data(include_bytes!("../assets/obs-studio.svg"))
         .small()
 }
 fn icon(name: IconName) -> Icon {
     let asset: &[u8] = match name {
-        IconName::Activity => include_bytes!("../../src-ui/assets/solar/bold-pulse.svg"),
-        IconName::CircleCheck => include_bytes!("../../src-ui/assets/solar/bold-check-circle.svg"),
-        IconName::CircleX => include_bytes!("../../src-ui/assets/solar/bold-close-circle.svg"),
-        IconName::User => include_bytes!("../../src-ui/assets/solar/bold-user.svg"),
-        IconName::Gamepad2 => include_bytes!("../../src-ui/assets/solar/bold-gamepad.svg"),
-        IconName::Users => include_bytes!("../../src-ui/assets/solar/bold-users-group-rounded.svg"),
-        IconName::Trophy => include_bytes!("../../src-ui/assets/solar/bold-cup.svg"),
-        IconName::Contact => include_bytes!("../../src-ui/assets/solar/bold-user-id.svg"),
-        IconName::Map => include_bytes!("../../src-ui/assets/solar/bold-map.svg"),
-        IconName::Hourglass => include_bytes!("../../src-ui/assets/solar/bold-hourglass.svg"),
-        IconName::Medal => include_bytes!("../../src-ui/assets/solar/bold-medal-star.svg"),
-        IconName::ChartNoAxesColumn => include_bytes!("../../src-ui/assets/solar/bold-chart-2.svg"),
-        IconName::Globe => include_bytes!("../../src-ui/assets/solar/bold-globe.svg"),
-        IconName::RefreshCw => include_bytes!("../../src-ui/assets/solar/bold-refresh.svg"),
-        IconName::Settings => include_bytes!("../../src-ui/assets/solar/bold-settings.svg"),
-        IconName::Minus => include_bytes!("../../src-ui/assets/solar/linear-minus.svg"),
-        IconName::X => include_bytes!("../../src-ui/assets/solar/linear-close.svg"),
-        IconName::Play => include_bytes!("../../src-ui/assets/solar/bold-play.svg"),
-        IconName::CircleStop => include_bytes!("../../src-ui/assets/solar/bold-stop-circle.svg"),
-        IconName::Copy => include_bytes!("../../src-ui/assets/solar/bold-copy.svg"),
-        IconName::Rocket => include_bytes!("../../src-ui/assets/solar/bold-rocket.svg"),
-        IconName::Clock => include_bytes!("../../src-ui/assets/solar/bold-clock-circle.svg"),
-        IconName::Tag => include_bytes!("../../src-ui/assets/solar/bold-tag.svg"),
-        IconName::ShieldCheck => include_bytes!("../../src-ui/assets/solar/bold-shield-check.svg"),
-        IconName::Heart => include_bytes!("../../src-ui/assets/solar/bold-heart.svg"),
-        IconName::Info => include_bytes!("../../src-ui/assets/solar/bold-info-circle.svg"),
-        IconName::Palette => include_bytes!("../../src-ui/assets/solar/bold-palette.svg"),
-        IconName::Download => include_bytes!("../../src-ui/assets/solar/bold-download.svg"),
+        IconName::Activity => include_bytes!("../assets/solar/bold-pulse.svg"),
+        IconName::CircleCheck => include_bytes!("../assets/solar/bold-check-circle.svg"),
+        IconName::CircleX => include_bytes!("../assets/solar/bold-close-circle.svg"),
+        IconName::User => include_bytes!("../assets/solar/bold-user.svg"),
+        IconName::Gamepad2 => include_bytes!("../assets/solar/bold-gamepad.svg"),
+        IconName::Users => include_bytes!("../assets/solar/bold-users-group-rounded.svg"),
+        IconName::Trophy => include_bytes!("../assets/solar/bold-cup.svg"),
+        IconName::Contact => include_bytes!("../assets/solar/bold-user-id.svg"),
+        IconName::Map => include_bytes!("../assets/solar/bold-map.svg"),
+        IconName::Hourglass => include_bytes!("../assets/solar/bold-hourglass.svg"),
+        IconName::Medal => include_bytes!("../assets/solar/bold-medal-star.svg"),
+        IconName::ChartNoAxesColumn => include_bytes!("../assets/solar/bold-chart-2.svg"),
+        IconName::Globe => include_bytes!("../assets/solar/bold-globe.svg"),
+        IconName::RefreshCw => include_bytes!("../assets/solar/bold-refresh.svg"),
+        IconName::Settings => include_bytes!("../assets/solar/bold-settings.svg"),
+        IconName::Minus => include_bytes!("../assets/solar/linear-minus.svg"),
+        IconName::X => include_bytes!("../assets/solar/linear-close.svg"),
+        IconName::Play => include_bytes!("../assets/solar/bold-play.svg"),
+        IconName::CircleStop => include_bytes!("../assets/solar/bold-stop-circle.svg"),
+        IconName::Copy => include_bytes!("../assets/solar/bold-copy.svg"),
+        IconName::Rocket => include_bytes!("../assets/solar/bold-rocket.svg"),
+        IconName::Clock => include_bytes!("../assets/solar/bold-clock-circle.svg"),
+        IconName::Tag => include_bytes!("../assets/solar/bold-tag.svg"),
+        IconName::ShieldCheck => include_bytes!("../assets/solar/bold-shield-check.svg"),
+        IconName::Heart => include_bytes!("../assets/solar/bold-heart.svg"),
+        IconName::Info => include_bytes!("../assets/solar/bold-info-circle.svg"),
+        IconName::Palette => include_bytes!("../assets/solar/bold-palette.svg"),
+        IconName::Download => include_bytes!("../assets/solar/bold-download.svg"),
         _ => return Icon::default().path(name.path()).small(),
     };
     Icon::default().data(asset).small()

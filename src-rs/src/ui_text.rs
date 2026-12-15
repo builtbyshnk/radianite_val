@@ -12,7 +12,7 @@ static CATALOGS: LazyLock<Mutex<HashMap<String, Value>>> =
 fn catalog(locale: &str) -> &'static str {
     macro_rules! include_locale {
         ($tag:literal) => {
-            include_str!(concat!("../../src-ui/locales/ui/", $tag, ".json"))
+            include_str!(concat!("../translations/ui/", $tag, ".json"))
         };
     }
     match locale {

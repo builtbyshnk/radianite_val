@@ -18,11 +18,6 @@ dist-ssr
 .updater-private.key.pub
 
 discord-assets
-scripts/*
-!scripts/radianite-site-worker.ts
-!scripts/radianite-site-worker.test.ts
-!scripts/validate-locales.ts
-!scripts/generate-icons.ts
 
 # Editor directories and files
 .vscode

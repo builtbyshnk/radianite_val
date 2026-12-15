@@ -48,7 +48,11 @@ cargo run --manifest-path src-rs/Cargo.toml
 cargo run --manifest-path src-rs/Cargo.toml -- --mock
 ```
 
-The debug-only `--mock` flag cycles through sample match states. Use `--background` to start in the tray when a tray is available. The manual GitHub Actions build produces a Windows executable for testing. The Svelte source is kept as a visual reference and supplies the existing UI translations.
+The debug-only `--mock` flag cycles through sample match states. Use `--background` to start in the tray when a tray is available. The manual GitHub Actions build produces a Windows executable for testing. The desktop build uses Cargo. The website and OBS Browser Source have their own browser scripts.
+
+## Website
+
+The public website uses Cloudflare Workers Static Assets. Run `wrangler dev` with Wrangler 4.153 or later to preview it locally at `/radianite`.
 
 ## Localization
 

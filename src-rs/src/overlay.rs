@@ -19,7 +19,7 @@ const OVERLAY_HTML: &str = include_str!("overlay/index.html");
 const OVERLAY_CSS: &str = include_str!("overlay/overlay.css");
 const OVERLAY_JS: &str = include_str!("overlay/overlay.js");
 const OVERLAY_FAVICON: &[u8] = include_bytes!("../icons/icon.ico");
-const OVERLAY_APP_ICON: &[u8] = include_bytes!("../../public/app-icon.png");
+const OVERLAY_APP_ICON: &[u8] = include_bytes!("../icons/128x128.png");
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
