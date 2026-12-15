@@ -15,11 +15,17 @@ and the licenses that apply to each portion.
 The Solar Icon Set is by [480 Design](https://www.figma.com/community/file/1166831539721848736),
 licensed under [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/).
 The original icon paths are unchanged and packaged as SVG symbols for local use.
-Visible attribution is included in the website footer.
+Visible attribution is included in the website footer. The native dashboard
+also embeds selected unmodified Solar icon paths from `@solar-icons/svelte`
+2.3.3 in `src-ui/assets/solar/` under the same license.
 
 `src-rs/src/overlay/index.html` embeds the Solar Bold `gamepad`,
 `graph-up`, and `pulse` icon paths from `@solar-icons/svelte` 2.3.3 for the
 OBS overlay. The original icon paths are unchanged.
+
+## Native desktop assets
+
+The GPUI Kit icons used by the dashboard come from the [Lucide icon set](https://lucide.dev/license). The desktop build embeds Latin subsets of Lexend and Source Code Pro under the SIL Open Font License. [Lexend license](src-rs/fonts/Lexend-OFL.txt), [Source Code Pro license](src-rs/fonts/SourceCodePro-OFL.txt).
 
 ## Discord brand assets
 

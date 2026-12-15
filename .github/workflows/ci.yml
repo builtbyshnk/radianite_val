@@ -34,11 +34,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -50,39 +45,12 @@ jobs:
           workspaces: "./src-rs -> target"
 
       - name: Verify Rust
-        run: bun run verify:rust
+        working-directory: src-rs
+        run: |
+          cargo fmt --check
+          cargo clippy --locked -- -D warnings
+          cargo test --locked
 
-  tauri-build:
-    name: Tauri NSIS smoke build
-    runs-on: blacksmith-4vcpu-windows-2025
-    needs:
-      - frontend
-      - rust
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-
-      - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache Rust
-        uses: swatinem/rust-cache@v2
-        with:
-          workspaces: "./src-rs -> target"
-
-      - name: Install frontend dependencies
-        run: bun install --frozen-lockfile
-
-      - name: Build Windows NSIS installer
-        run: >
-          bun run tauri build
-          --bundles nsis
-          --config '{"bundle":{"createUpdaterArtifacts":false}}'
-          --ci
-          --no-sign
+      - name: Build the native executable
+        working-directory: src-rs
+        run: cargo build --locked

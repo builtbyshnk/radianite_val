@@ -9,7 +9,6 @@ use std::{
 use base64::{engine::general_purpose, Engine as _};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::{AppHandle, Emitter};
 use tokio::{sync::oneshot, time::sleep};
 
 use crate::app_state::AppState;
@@ -1088,7 +1087,7 @@ impl EventSource for PollingEventSource {
     }
 }
 
-pub async fn run_monitor_loop(state: AppState, app: AppHandle, mut stop_rx: oneshot::Receiver<()>) {
+pub async fn run_monitor_loop(state: AppState, mut stop_rx: oneshot::Receiver<()>) {
     let mut source =
         PollingEventSource::with_public_cache(state.content_cache(), state.public_cache_context());
     #[cfg(debug_assertions)]
@@ -1097,7 +1096,7 @@ pub async fn run_monitor_loop(state: AppState, app: AppHandle, mut stop_rx: ones
     loop {
         let poll = async {
             #[cfg(debug_assertions)]
-            if state.dev_mode() == Some(true) {
+            if state.dev_mode() {
                 return mock.poll(state.content_cache()).await;
             }
             source.poll().await
@@ -1108,29 +1107,17 @@ pub async fn run_monitor_loop(state: AppState, app: AppHandle, mut stop_rx: ones
         };
         let delay = result.next_delay();
         #[cfg(debug_assertions)]
-        let delay = if state.dev_mode() == Some(true) {
+        let delay = if state.dev_mode() {
             Duration::from_secs(4)
         } else {
             delay
         };
-        let changes = state.apply_poll_result(result).await;
-
-        if let Some(status) = changes.status {
-            let _ = app.emit("riot:status", status);
-        }
-        if let Some(diagnostics) = changes.diagnostics {
-            let _ = app.emit("riot:diagnostics", diagnostics);
-        }
-        if let Some(snapshot) = changes.live_snapshot {
-            let _ = app.emit("riot:snapshot", snapshot);
-        }
-        if let Some(rpc_status) = changes.rpc_status {
-            let _ = app.emit("discord:status", rpc_status);
-        }
+        state.apply_poll_result(result).await;
 
         tokio::select! {
             _ = &mut stop_rx => break,
             _ = sleep(delay) => {}
+            _ = state.wait_for_refresh() => {}
         }
     }
 }

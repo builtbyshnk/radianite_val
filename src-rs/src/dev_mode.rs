@@ -192,7 +192,7 @@ mod tests {
     #[tokio::test]
     async fn mock_snapshot_reaches_rpc_and_overlay_without_riot_credentials() {
         let state = crate::app_state::AppState::new();
-        assert_eq!(state.dev_mode(), Some(false));
+        assert!(!state.dev_mode());
         let mut source = MockSource::new();
         state.apply_poll_result(source.next()).await;
 

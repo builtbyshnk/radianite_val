@@ -17,7 +17,6 @@
     "preview": "vite preview",
     "site:dev": "wrangler dev",
     "site:verify": "bun run locales:check && wrangler deploy --dry-run",
-    "tauri": "tauri",
     "icons:generate": "bun scripts/generate-icons.ts",
     "test": "vitest run",
     "verify": "bun run verify:frontend && bun run verify:rust",
@@ -58,7 +57,6 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
-    "@tauri-apps/cli": "^2.12.4",
     "@testing-library/svelte": "^5.4.2",
     "eslint": "^10.13.0",
     "eslint-config-prettier": "^10.1.8",

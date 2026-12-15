@@ -1,0 +1,1057 @@
+mod match_view;
+pub(crate) mod preferences;
+
+use std::{path::PathBuf, sync::Arc, time::Duration};
+
+use gpui_kit::{
+    assets::IconName,
+    component::{
+        button::{Button, ButtonVariants as _},
+        ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _,
+    },
+    div, img,
+    prelude::*,
+    px, rgb, rgba, App, ClipboardItem, Context, Div, FontWeight, Image, ImageFormat, IntoElement,
+    Render, SharedString, Task, Window,
+};
+
+use crate::{
+    releases,
+    riot::{
+        state::{AppSnapshot, CoreStatusKind, DiagnosticSnapshot},
+        valorant_client::ValorantPresentation,
+    },
+    ui_text::text,
+    Desktop, VERSION,
+};
+
+pub const BACKGROUND: u32 = 0x050505;
+pub const FOREGROUND: u32 = 0xf1f2f4;
+pub const PRIMARY: u32 = 0xff6572;
+pub const MUTED: u32 = 0xb2b4bf;
+pub const BORDER: u32 = 0xffffff21;
+const CARD: u32 = 0x0d0d0f;
+const SUCCESS: u32 = 0x54c87d;
+
+pub struct Dashboard {
+    snapshot: Option<AppSnapshot>,
+    mark: Arc<Image>,
+    title_mark: Arc<Image>,
+    presentation: Option<ValorantPresentation>,
+    artwork_key: Option<ArtworkKey>,
+    artwork_task: Option<Task<()>>,
+    artwork_request: Option<tokio::task::AbortHandle>,
+    release: Option<releases::Release>,
+    update_message: SharedString,
+    last_update_check: Option<SharedString>,
+    checking: bool,
+    monitor_busy: bool,
+    copied: bool,
+    error: Option<SharedString>,
+    _updates: Task<()>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct ArtworkKey {
+    locale: String,
+    agent: Option<String>,
+    map: Option<String>,
+    tier: Option<u32>,
+}
+
+impl Dashboard {
+    pub fn new(error: Option<String>, _: &mut Window, cx: &mut Context<Self>) -> Self {
+        let desktop = cx.global::<Desktop>();
+        let runtime = desktop.runtime.clone();
+        let state = desktop.state.clone();
+        let mut updates = state.subscribe();
+        let task = cx.spawn(async move |view, cx| loop {
+            let snapshot = runtime
+                .spawn({
+                    let state = state.clone();
+                    async move { state.app_snapshot().await }
+                })
+                .await;
+            let Ok(snapshot) = snapshot else { break };
+            if view
+                .update(cx, |view, cx| {
+                    view.snapshot = Some(snapshot);
+                    view.refresh_artwork(cx);
+                    cx.notify();
+                })
+                .is_err()
+            {
+                break;
+            }
+            if updates.changed().await.is_err() {
+                break;
+            }
+        });
+        let auto_check = desktop.settings.automatic_update_checks;
+        let mut dashboard = Self {
+            snapshot: None,
+            mark: Arc::new(Image::from_bytes(
+                ImageFormat::Png,
+                include_bytes!("../../public/app-icon.png").to_vec(),
+            )),
+            title_mark: Arc::new(Image::from_bytes(
+                ImageFormat::Svg,
+                include_bytes!("../../src-ui/assets/app-mark.svg").to_vec(),
+            )),
+            presentation: None,
+            artwork_key: None,
+            artwork_task: None,
+            artwork_request: None,
+            release: None,
+            update_message: text("updates.state.idle"),
+            last_update_check: None,
+            checking: false,
+            monitor_busy: false,
+            copied: false,
+            error: error.map(Into::into),
+            _updates: task,
+        };
+        cx.on_release(|dashboard, cx| {
+            if let Some(request) = dashboard.artwork_request.take() {
+                request.abort();
+            }
+            dashboard.release_artwork(cx);
+            gpui_kit::ImageSource::from(dashboard.mark.clone()).remove_asset(cx);
+            gpui_kit::ImageSource::from(dashboard.title_mark.clone()).remove_asset(cx);
+        })
+        .detach();
+        if auto_check {
+            dashboard.check_updates(cx);
+        }
+        dashboard
+    }
+
+    fn refresh_artwork(&mut self, cx: &mut Context<Self>) {
+        let key = self
+            .snapshot
+            .as_ref()
+            .and_then(|state| state.live_snapshot.as_ref())
+            .map(|snapshot| ArtworkKey {
+                locale: rust_i18n::locale().to_string(),
+                agent: snapshot.agent_id.clone(),
+                map: snapshot.map_id.clone(),
+                tier: snapshot.rank.as_ref().and_then(|rank| rank.tier),
+            });
+        if key == self.artwork_key {
+            return;
+        }
+        self.artwork_key = key.clone();
+        if let Some(request) = self.artwork_request.take() {
+            request.abort();
+        }
+        self.release_artwork(cx);
+        self.artwork_task = key.map(|key| {
+            let desktop = cx.global::<Desktop>();
+            let state = desktop.state.clone();
+            let task = desktop.runtime.spawn(async move {
+                state
+                    .valorant_presentation(
+                        &key.locale,
+                        key.agent.as_deref(),
+                        key.map.as_deref(),
+                        key.tier,
+                    )
+                    .await
+                    .ok()
+            });
+            self.artwork_request = Some(task.abort_handle());
+            cx.spawn(async move |view, cx| {
+                if let Ok(presentation) = task.await {
+                    let _ = view.update(cx, |view, cx| {
+                        view.presentation = presentation;
+                        cx.notify();
+                    });
+                }
+            })
+        });
+    }
+
+    fn release_artwork(&mut self, cx: &mut App) {
+        if let Some(art) = self.presentation.take() {
+            for path in [
+                art.agent_portrait_url,
+                art.map_splash_url,
+                art.rank_icon_url,
+            ]
+            .into_iter()
+            .flatten()
+            {
+                if !path.starts_with("https://") {
+                    gpui_kit::ImageSource::from(PathBuf::from(path)).remove_asset(cx);
+                }
+            }
+        }
+    }
+
+    fn change_monitor(&mut self, start: bool, restart: bool, cx: &mut Context<Self>) {
+        if self.monitor_busy {
+            return;
+        }
+        self.monitor_busy = true;
+        let desktop = cx.global::<Desktop>();
+        let state = desktop.state.clone();
+        let task = desktop.runtime.spawn(async move {
+            if restart || !start {
+                state.stop_monitor().await;
+            }
+            if start {
+                state.start_monitor().await;
+            }
+        });
+        cx.spawn(async move |view, cx| {
+            let _ = task.await;
+            let _ = view.update(cx, |view, cx| {
+                view.monitor_busy = false;
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn check_updates(&mut self, cx: &mut Context<Self>) {
+        if self.checking {
+            return;
+        }
+        self.checking = true;
+        self.update_message = text("updates.state.checking");
+        let task = cx.global::<Desktop>().runtime.spawn(releases::check());
+        cx.spawn(async move |view, cx| {
+            let result = task.await;
+            let _ = view.update(cx, |view, cx| {
+                view.checking = false;
+                view.last_update_check =
+                    Some(chrono::Local::now().format("%H:%M:%S").to_string().into());
+                view.release = match result {
+                    Ok(Ok(release)) => {
+                        view.update_message = text(if release.is_some() {
+                            "updates.state.available"
+                        } else {
+                            "updates.state.current"
+                        });
+                        release
+                    }
+                    _ => {
+                        view.update_message = text("updates.state.error");
+                        None
+                    }
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn toggle_rpc(&self, cx: &mut Context<Self>) {
+        let Some(snapshot) = &self.snapshot else {
+            return;
+        };
+        let enabled = !snapshot.rpc_status.enabled;
+        let desktop = cx.global::<Desktop>();
+        let state = desktop.state.clone();
+        desktop
+            .runtime
+            .spawn(async move { state.set_rpc_enabled(enabled).await });
+    }
+
+    fn title_bar(&self, cx: &mut Context<Self>) -> Div {
+        let status = self
+            .snapshot
+            .as_ref()
+            .map(|snapshot| &snapshot.diagnostics.status);
+        let monitored = status.is_some_and(|status| status.monitored);
+        let monitor = Button::new("monitor")
+            .small()
+            .h(px(25.))
+            .text_size(px(11.25))
+            .disabled(self.monitor_busy || status.is_none())
+            .label(text(if monitored {
+                "titleBar.stopMonitoring"
+            } else {
+                "titleBar.startMonitoring"
+            }))
+            .icon(icon(if monitored {
+                IconName::CircleStop
+            } else {
+                IconName::Play
+            }))
+            .map(|button| {
+                if monitored {
+                    button.secondary()
+                } else {
+                    button.primary()
+                }
+            })
+            .on_click(
+                cx.listener(move |view, _, _, cx| view.change_monitor(!monitored, false, cx)),
+            );
+
+        row()
+            .h(px(45.))
+            .flex_shrink_0()
+            .border_b_1()
+            .border_color(rgba(BORDER))
+            .px_3()
+            .child(
+                row()
+                    .flex_1()
+                    .h_full()
+                    .gap_3()
+                    .map(|drag_region| {
+                        #[cfg(windows)]
+                        return drag_region.window_control_area(gpui_kit::WindowControlArea::Drag);
+                        #[cfg(not(windows))]
+                        drag_region.on_mouse_down(gpui_kit::MouseButton::Left, |_, window, _| {
+                            window.start_window_move()
+                        })
+                    })
+                    .child(img(self.title_mark.clone()).size(px(26.25)))
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Radianite"),
+                    )
+                    .child(mono(cx).text_xs().text_color(rgb(MUTED)).child(VERSION))
+                    .children(status.map(|status| status_pill(&status.kind, true))),
+            )
+            .child(
+                row()
+                    .gap_2()
+                    .child(
+                        tool_button(
+                            "settings",
+                            IconName::Settings,
+                            text("titleBar.openSettings"),
+                        )
+                        .on_click(cx.listener(|_, _, window, cx| preferences::open(window, cx))),
+                    )
+                    .child(
+                        Button::new("refresh")
+                            .small()
+                            .h(px(25.))
+                            .text_size(px(11.25))
+                            .outline()
+                            .icon(icon(IconName::RefreshCw))
+                            .label(text("titleBar.refresh"))
+                            .disabled(!monitored || self.monitor_busy)
+                            .on_click(|_, _, cx| cx.global::<Desktop>().state.refresh_monitor()),
+                    )
+                    .child(monitor)
+                    .child(
+                        row()
+                            .ml_2()
+                            .pl_2()
+                            .border_l_1()
+                            .border_color(rgba(BORDER))
+                            .child(
+                                tool_button("minimize", IconName::Minus, text("titleBar.minimize"))
+                                    .on_click(|_, window, cx| {
+                                        if cx.global::<Desktop>().to_tray() {
+                                            crate::window_state::remember(window, cx);
+                                            window.remove_window();
+                                        } else {
+                                            window.minimize_window();
+                                        }
+                                    }),
+                            )
+                            .child(
+                                tool_button("close", IconName::X, text("titleBar.close")).on_click(
+                                    |_, window, cx| {
+                                        crate::window_state::remember(window, cx);
+                                        window.remove_window();
+                                    },
+                                ),
+                            ),
+                    ),
+            )
+    }
+
+    fn diagnostics(&self) -> Div {
+        let diagnostics = self.snapshot.as_ref().map(|state| &state.diagnostics);
+        let checks = [
+            (
+                "core.riotConnected",
+                diagnostics.is_some_and(|value| value.local_api_ready),
+            ),
+            (
+                "core.valorantRunning",
+                diagnostics.is_some_and(|value| value.valorant_session_present),
+            ),
+            ("core.accountReady", diagnostics.is_some_and(account_ready)),
+        ];
+        panel("core.title", IconName::Activity).child(
+            column().children(
+                checks
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, (label, ready))| {
+                        let color = rgb(if ready { SUCCESS } else { MUTED });
+                        row()
+                            .justify_between()
+                            .gap_2()
+                            .py_2()
+                            .text_sm()
+                            .line_height(px(20.))
+                            .when(index > 0, |row| row.border_t_1().border_color(rgba(BORDER)))
+                            .child(
+                                row()
+                                    .gap_2()
+                                    .child(
+                                        icon(if ready {
+                                            IconName::CircleCheck
+                                        } else {
+                                            IconName::CircleX
+                                        })
+                                        .text_color(color),
+                                    )
+                                    .child(text(label)),
+                            )
+                            .child(
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(color)
+                                    .child(text(if ready {
+                                        "common.ready"
+                                    } else {
+                                        "common.notReady"
+                                    })),
+                            )
+                    }),
+            ),
+        )
+    }
+
+    fn obs(&self, cx: &mut Context<Self>) -> Div {
+        let settings = &cx.global::<Desktop>().settings;
+        let url = self
+            .snapshot
+            .as_ref()
+            .and_then(|state| state.overlay_status.url.clone());
+        let preview_available = url.is_some();
+        let copy = action_button("copy-obs")
+            .outline()
+            .icon(icon(if self.copied {
+                IconName::Check
+            } else {
+                IconName::Copy
+            }))
+            .label(text("overlay.copyUrl"))
+            .disabled(url.is_none())
+            .on_click(cx.listener(move |view, _, _, cx| {
+                if let Some(url) = &url {
+                    cx.write_to_clipboard(ClipboardItem::new_string(url.clone()));
+                    view.copied = true;
+                    cx.notify();
+                    let timer = cx.background_executor().timer(Duration::from_millis(1500));
+                    cx.spawn(async move |view, cx| {
+                        timer.await;
+                        let _ = view.update(cx, |view, cx| {
+                            view.copied = false;
+                            cx.notify();
+                        });
+                    })
+                    .detach();
+                }
+            }));
+        panel_shell()
+            .gap(px(8.5))
+            .child(panel_header("overlay.title", obs_icon()).child(
+                row().gap(px(4.)).child(copy).child(
+                    tool_button("obs-help", IconName::Info, text("overlay.help")).size(px(26.)),
+                ),
+            ))
+            .child(
+                row()
+                    .gap(px(8.))
+                    .child(div().flex_1().min_w_0().child(preferences::theme_selector(
+                        "obs-theme",
+                        settings,
+                        cx,
+                    )))
+                    .child(preferences::switch_row(
+                        "obs-privacy",
+                        "settings.overlayHideDetails",
+                        settings.overlay_hide_details,
+                        |settings, value| settings.overlay_hide_details = value,
+                        cx,
+                    )),
+            )
+            .child(
+                row()
+                    .gap_1()
+                    .child(note(text("overlay.suggestedSize")))
+                    .child(mono(cx).text_size(px(11.25)).child("720 × 200")),
+            )
+            .child(if preview_available {
+                self.obs_preview(settings)
+            } else {
+                row()
+                    .justify_center()
+                    .h(px(125.))
+                    .rounded(px(6.))
+                    .bg(rgb(0x101012))
+                    .gap_2()
+                    .child(obs_icon())
+                    .child(note(text("overlay.previewUnavailable")))
+            })
+    }
+
+    fn obs_preview(&self, settings: &crate::settings::Settings) -> Div {
+        let (background, tint, muted, accent, foreground) = match settings.overlay_theme.as_str() {
+            "catppuccin" => (0x181825, 0x313244, 0xa6adc8, 0xcba6f7, 0xcdd6f4),
+            "evergreen" => (0x102a23, 0x173c31, 0x9fbd91, 0x88ad78, 0xf4f1e8),
+            "solarized" => (0x073642, 0x0b4650, 0x93a1a1, 0xb58900, 0xeee8d5),
+            "porcelain" => (0xf4f7f4, 0xdce6e5, 0x4b5c5b, 0x527c76, 0x243533),
+            "rose" => (0x29202d, 0x4a2e40, 0xd9aac2, 0xf7a5c4, 0xfff1f6),
+            _ => (0x171927, 0x25283c, 0xa9add2, 0xc878f0, 0xf2f0ff),
+        };
+        let snapshot = self
+            .snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.live_snapshot.as_ref());
+        let rank = snapshot.and_then(|snapshot| snapshot.rank.as_ref());
+        let rank_name = rank.and_then(|rank| rank.tier_name.as_deref());
+        let rating = rank.and_then(|rank| rank.ranked_rating);
+        let rank_icon = self
+            .presentation
+            .as_ref()
+            .and_then(|art| local_art(art.rank_icon_url.as_deref()));
+        let player = snapshot.and_then(|snapshot| snapshot.player.game_name.as_deref());
+        let fallback = rust_i18n::t!("overlay.waitingRank").into_owned();
+        let headline = rank_name.map_or_else(
+            || "RADIANITE".to_owned(),
+            |rank| {
+                rating.map_or_else(
+                    || rank.to_uppercase(),
+                    |rr| format!("{}  {rr} RR", rank.to_uppercase()),
+                )
+            },
+        );
+        let condensed = settings.overlay_hide_details;
+        row()
+            .h(px(125.))
+            .px(px(11.25))
+            .justify_center()
+            .bg(rgb(0x202020))
+            .rounded(px(7.))
+            .child(
+                row()
+                    .w_full()
+                    .h(px(if condensed { 61. } else { 98. }))
+                    .justify_center()
+                    .px_3()
+                    .gap(px(17.))
+                    .bg(gpui_kit::linear_gradient(
+                        135.,
+                        gpui_kit::linear_color_stop(rgb(background), 0.),
+                        gpui_kit::linear_color_stop(rgb(tint), 1.),
+                    ))
+                    .rounded(px(14.))
+                    .border_1()
+                    .border_color(rgba((muted << 8) | 0x56))
+                    .text_color(rgb(foreground))
+                    .font_family(".SystemUIFont")
+                    .child(
+                        rank_icon
+                            .unwrap_or_else(|| img(self.mark.clone()))
+                            .size(px(if condensed { 45. } else { 74. }))
+                            .rounded(px(18.)),
+                    )
+                    .child(
+                        column()
+                            .items_center()
+                            .min_w_0()
+                            .when(rank_name.is_none(), |copy| {
+                                copy.child(
+                                    div()
+                                        .text_size(px(8.5))
+                                        .line_height(px(13.))
+                                        .font_weight(FontWeight::BOLD)
+                                        .text_color(rgb(muted))
+                                        .child("P O W E R E D   B Y"),
+                                )
+                            })
+                            .child(
+                                div()
+                                    .truncate()
+                                    .text_size(px(if condensed { 20. } else { 24. }))
+                                    .line_height(px(34.))
+                                    .font_weight(FontWeight::BLACK)
+                                    .child(headline),
+                            )
+                            .when(!condensed, |copy| {
+                                copy.child(
+                                    row()
+                                        .mt(px(8.))
+                                        .gap(px(6.))
+                                        .text_size(px(11.25))
+                                        .line_height(px(15.))
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(icon(IconName::Activity).text_color(rgb(accent)))
+                                        .child(
+                                            div()
+                                                .truncate()
+                                                .child(player.unwrap_or(&fallback).to_owned()),
+                                        ),
+                                )
+                            }),
+                    ),
+            )
+    }
+
+    fn discord(&self, cx: &mut Context<Self>) -> Div {
+        let status = self.snapshot.as_ref().map(|snapshot| &snapshot.rpc_status);
+        let enabled = status.is_some_and(|status| status.enabled);
+        let connected = status.is_some_and(|status| status.connected);
+        let can_toggle = status.is_some_and(|status| status.configured || status.enabled);
+        let preview = status.and_then(|status| status.preview.as_ref());
+        let color = if connected { SUCCESS } else { MUTED };
+        panel_shell()
+            .flex_1()
+            .gap(px(9.))
+            .child(
+                panel_header("discord.title", discord_icon()).child(
+                    action_button("rpc")
+                        .outline()
+                        .icon(icon(if enabled {
+                            IconName::CircleStop
+                        } else {
+                            IconName::Play
+                        }))
+                        .label(text(if enabled {
+                            "common.disable"
+                        } else {
+                            "common.enable"
+                        }))
+                        .disabled(!can_toggle)
+                        .on_click(cx.listener(|view, _, _, cx| view.toggle_rpc(cx))),
+                ),
+            )
+            .child(
+                row()
+                    .gap_2()
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(rgb(color))
+                    .child(dot(color))
+                    .child(text(if connected {
+                        "common.connected"
+                    } else {
+                        "common.disconnected"
+                    })),
+            )
+            .child(note(text("discord.friendsSee")))
+            .child(preview.map_or_else(
+                || {
+                    div()
+                        .rounded(px(8.))
+                        .border_1()
+                        .border_color(rgba(BORDER))
+                        .bg(rgb(0x1a1b1e))
+                        .p(px(11.25))
+                        .text_sm()
+                        .line_height(px(19.))
+                        .text_color(rgb(MUTED))
+                        .child(text(if can_toggle {
+                            "discord.noMatch"
+                        } else {
+                            "discord.notConfigured"
+                        }))
+                },
+                |preview| {
+                    column()
+                        .gap_2()
+                        .p(px(11.25))
+                        .rounded(px(8.))
+                        .bg(rgb(0x232428))
+                        .child(
+                            note(text("discord.playing").to_uppercase())
+                                .text_size(px(9.75))
+                                .font_weight(FontWeight::BOLD),
+                        )
+                        .child(
+                            row()
+                                .gap_3()
+                                .child(img(self.mark.clone()).size(px(52.5)).rounded(px(8.)))
+                                .child(
+                                    column()
+                                        .min_w_0()
+                                        .text_xs()
+                                        .line_height(px(16.))
+                                        .child(
+                                            div()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .text_sm()
+                                                .truncate()
+                                                .child(preview.name.clone()),
+                                        )
+                                        .child(note(preview.details.clone()).truncate())
+                                        .child(note(preview.state.clone()).truncate()),
+                                ),
+                        )
+                },
+            ))
+    }
+
+    fn voice(&self) -> Div {
+        panel_shell().flex_1()
+            .child(panel_header("voice.streamKitTitle", discord_icon()))
+            .child(row().flex_1().min_h(px(120.)).gap(px(11.25)).p(px(11.25))
+                .rounded(px(6.)).bg(rgb(0x141416))
+                .child(row().size(px(33.75)).flex_shrink_0().justify_center()
+                    .rounded(px(6.)).bg(rgb(0x1c1c1f)).child(discord_icon()))
+                .child(column().min_w_0().gap(px(2.)).text_xs()
+                    .child(div().font_weight(FontWeight::MEDIUM).child(text("voice.streamKitEmpty")))
+                    .child(note("Open StreamKit to configure a voice channel. On-screen voice rendering is pending.")
+                        .line_height(px(18.)))))
+            .child(row().gap_2()
+                .child(action_button("streamkit").secondary().label(text("voice.streamKitOpen"))
+                    .on_click(|_, _, cx| cx.open_url("https://streamkit.discord.com/overlay")))
+                .child(action_button("streamkit-paste").ghost().disabled(true)
+                    .label(text("voice.streamKitChangeLink"))))
+    }
+
+    fn updates(&self, cx: &mut Context<Self>) -> Div {
+        let version = self
+            .release
+            .as_ref()
+            .map(|release| release.tag_name.clone());
+        let item = |name, label, value: SharedString| {
+            row()
+                .justify_between()
+                .gap_2()
+                .min_h(px(30.))
+                .text_sm()
+                .child(
+                    row()
+                        .gap_2()
+                        .child(icon(name).text_color(rgb(MUTED)))
+                        .child(text(label)),
+                )
+                .child(mono(cx).child(value))
+        };
+        panel_shell()
+            .flex_1()
+            .gap(px(7.))
+            .child(panel_header("updates.title", icon(IconName::Rocket)))
+            .child(
+                column()
+                    .child(
+                        item(IconName::Tag, "updates.currentVersion", VERSION.into())
+                            .id("current-release")
+                            .cursor_pointer()
+                            .on_click(|_, _, cx| cx.open_url(releases::URL)),
+                    )
+                    .children(version.map(|version| {
+                        item(IconName::Sparkles, "updates.latestVersion", version.into())
+                    }))
+                    .child(
+                        item(
+                            IconName::Rocket,
+                            "updates.status",
+                            self.update_message.clone(),
+                        )
+                        .border_t_1()
+                        .border_color(rgba(0xffffff15)),
+                    )
+                    .child(
+                        item(
+                            IconName::Clock,
+                            "updates.lastChecked",
+                            self.last_update_check
+                                .clone()
+                                .unwrap_or_else(|| text("updates.never")),
+                        )
+                        .border_t_1()
+                        .border_color(rgba(0xffffff15)),
+                    ),
+            )
+            .child(note(self.update_message.clone()))
+            .children(
+                self.release
+                    .as_ref()
+                    .and_then(|release| release.body.as_deref())
+                    .and_then(|body| body.lines().find(|line| !line.is_empty()))
+                    .map(|summary| note(summary.to_owned()).truncate()),
+            )
+            .child(
+                row()
+                    .gap_2()
+                    .child(icon(IconName::ShieldCheck).text_color(rgb(SUCCESS)))
+                    .child(note("Signed installation is pending for native builds.")),
+            )
+            .child(
+                row()
+                    .gap_2()
+                    .child(
+                        action_button("check-updates")
+                            .outline()
+                            .flex_1()
+                            .icon(icon(IconName::RefreshCw))
+                            .label(text("updates.check"))
+                            .disabled(self.checking)
+                            .on_click(cx.listener(|view, _, _, cx| view.check_updates(cx))),
+                    )
+                    .child(
+                        action_button("open-releases")
+                            .primary()
+                            .flex_1()
+                            .icon(icon(IconName::Download))
+                            .label(text("updates.install"))
+                            .disabled(true),
+                    ),
+            )
+    }
+
+    fn footer(&self, cx: &mut Context<Self>) -> Div {
+        let elapsed = cx.global::<Desktop>().started.elapsed().as_secs();
+        let time = format!(
+            "{:02}:{:02}:{:02}",
+            elapsed / 3600,
+            elapsed / 60 % 60,
+            elapsed % 60
+        );
+        let snapshot = self.snapshot.as_ref();
+        let sync = snapshot
+            .and_then(|snapshot| {
+                chrono::DateTime::parse_from_rfc3339(&snapshot.diagnostics.updated_at).ok()
+            })
+            .map(|time| {
+                let age = (chrono::Utc::now().timestamp() - time.timestamp()).max(0);
+                if age == 1 {
+                    "1 second ago".to_owned()
+                } else if age < 60 {
+                    format!("{age} seconds ago")
+                } else {
+                    time.with_timezone(&chrono::Local)
+                        .format("%H:%M:%S")
+                        .to_string()
+                }
+            })
+            .unwrap_or_else(|| text("common.notAvailable").to_string());
+        row()
+            .h(px(37.))
+            .flex_shrink_0()
+            .border_t_1()
+            .border_color(rgba(BORDER))
+            .px(px(15.))
+            .gap(px(18.75))
+            .children(
+                snapshot.map(|snapshot| status_pill(&snapshot.diagnostics.status.kind, false)),
+            )
+            .child(
+                row()
+                    .gap(px(8.))
+                    .child(note(text("statusBar.lastSync")))
+                    .child(div().text_xs().child(sync)),
+            )
+            .child(
+                row()
+                    .gap(px(6.))
+                    .ml_auto()
+                    .child(icon(IconName::Clock).text_color(rgb(MUTED)))
+                    .child(note(text("statusBar.uptime")))
+                    .child(mono(cx).text_xs().child(time)),
+            )
+    }
+}
+
+impl Render for Dashboard {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let scale = match cx.global::<Desktop>().settings.interface_scale.as_str() {
+            "compact" => 14.,
+            "comfortable" => 16.,
+            _ => 15.,
+        };
+        window.set_rem_size(px(scale));
+        column()
+            .size_full()
+            .bg(rgb(BACKGROUND))
+            .text_color(rgb(FOREGROUND))
+            .font_family(cx.theme().font_family.clone())
+            .text_size(px(scale))
+            .line_height(px(1.45 * scale))
+            .child(self.title_bar(cx))
+            .child(
+                div()
+                    .id("dashboard-scroll")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .p_3()
+                    .child(
+                        column()
+                            .gap_3()
+                            .w_full()
+                            .max_w(px(1400.))
+                            .mx_auto()
+                            .children(
+                                self.error
+                                    .clone()
+                                    .map(|error| note(error).text_color(rgb(PRIMARY))),
+                            )
+                            .child(
+                                div().flex().gap_3().child(self.match_panel(cx)).child(
+                                    column()
+                                        .gap(px(9.5))
+                                        .min_w(px(330.))
+                                        .flex_basis(gpui_kit::relative(0.3825))
+                                        .child(self.diagnostics())
+                                        .child(self.obs(cx)),
+                                ),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .gap_3()
+                                    .child(self.discord(cx))
+                                    .child(self.voice())
+                                    .child(self.updates(cx)),
+                            ),
+                    ),
+            )
+            .child(self.footer(cx))
+    }
+}
+
+fn row() -> Div {
+    div().flex().items_center()
+}
+fn column() -> Div {
+    div().flex().flex_col()
+}
+fn note(value: impl Into<SharedString>) -> Div {
+    div().text_xs().text_color(rgb(MUTED)).child(value.into())
+}
+fn mono(cx: &App) -> Div {
+    div()
+        .font_family(cx.theme().mono_font_family.clone())
+        .font_weight(FontWeight::SEMIBOLD)
+}
+fn discord_icon() -> Icon {
+    Icon::default()
+        .data(include_bytes!(
+            "../../src-ui/assets/discord/discord-symbol-white.svg"
+        ))
+        .small()
+}
+fn obs_icon() -> Icon {
+    Icon::default()
+        .data(include_bytes!("../../src-ui/assets/obs-studio.svg"))
+        .small()
+}
+fn icon(name: IconName) -> Icon {
+    let asset: &[u8] = match name {
+        IconName::Activity => include_bytes!("../../src-ui/assets/solar/bold-pulse.svg"),
+        IconName::CircleCheck => include_bytes!("../../src-ui/assets/solar/bold-check-circle.svg"),
+        IconName::CircleX => include_bytes!("../../src-ui/assets/solar/bold-close-circle.svg"),
+        IconName::User => include_bytes!("../../src-ui/assets/solar/bold-user.svg"),
+        IconName::Gamepad2 => include_bytes!("../../src-ui/assets/solar/bold-gamepad.svg"),
+        IconName::Users => include_bytes!("../../src-ui/assets/solar/bold-users-group-rounded.svg"),
+        IconName::Trophy => include_bytes!("../../src-ui/assets/solar/bold-cup.svg"),
+        IconName::Contact => include_bytes!("../../src-ui/assets/solar/bold-user-id.svg"),
+        IconName::Map => include_bytes!("../../src-ui/assets/solar/bold-map.svg"),
+        IconName::Hourglass => include_bytes!("../../src-ui/assets/solar/bold-hourglass.svg"),
+        IconName::Medal => include_bytes!("../../src-ui/assets/solar/bold-medal-star.svg"),
+        IconName::ChartNoAxesColumn => include_bytes!("../../src-ui/assets/solar/bold-chart-2.svg"),
+        IconName::Globe => include_bytes!("../../src-ui/assets/solar/bold-globe.svg"),
+        IconName::RefreshCw => include_bytes!("../../src-ui/assets/solar/bold-refresh.svg"),
+        IconName::Settings => include_bytes!("../../src-ui/assets/solar/bold-settings.svg"),
+        IconName::Minus => include_bytes!("../../src-ui/assets/solar/linear-minus.svg"),
+        IconName::X => include_bytes!("../../src-ui/assets/solar/linear-close.svg"),
+        IconName::Play => include_bytes!("../../src-ui/assets/solar/bold-play.svg"),
+        IconName::CircleStop => include_bytes!("../../src-ui/assets/solar/bold-stop-circle.svg"),
+        IconName::Copy => include_bytes!("../../src-ui/assets/solar/bold-copy.svg"),
+        IconName::Rocket => include_bytes!("../../src-ui/assets/solar/bold-rocket.svg"),
+        IconName::Clock => include_bytes!("../../src-ui/assets/solar/bold-clock-circle.svg"),
+        IconName::Tag => include_bytes!("../../src-ui/assets/solar/bold-tag.svg"),
+        IconName::ShieldCheck => include_bytes!("../../src-ui/assets/solar/bold-shield-check.svg"),
+        IconName::Heart => include_bytes!("../../src-ui/assets/solar/bold-heart.svg"),
+        IconName::Info => include_bytes!("../../src-ui/assets/solar/bold-info-circle.svg"),
+        IconName::Palette => include_bytes!("../../src-ui/assets/solar/bold-palette.svg"),
+        IconName::Download => include_bytes!("../../src-ui/assets/solar/bold-download.svg"),
+        _ => return Icon::default().path(name.path()).small(),
+    };
+    Icon::default().data(asset).small()
+}
+fn dot(color: u32) -> Div {
+    div()
+        .size(px(6.))
+        .flex_shrink_0()
+        .rounded_full()
+        .bg(rgb(color))
+}
+fn tool_button(id: &'static str, name: IconName, label: SharedString) -> Button {
+    Button::new(id)
+        .small()
+        .size(px(30.))
+        .ghost()
+        .icon(icon(name))
+        .tooltip(label)
+}
+fn action_button(id: &'static str) -> Button {
+    Button::new(id).small().h(px(25.)).text_size(px(11.25))
+}
+fn panel_shell() -> Div {
+    column()
+        .min_w_0()
+        .rounded(px(9.))
+        .border_1()
+        .border_color(rgba(0xffffff18))
+        .bg(rgb(CARD))
+        .px(px(13.125))
+        .py(px(11.25))
+        .gap(px(11.25))
+}
+fn panel_header(title: &str, symbol: Icon) -> Div {
+    row().justify_between().gap_2().min_h(px(20.)).child(
+        row()
+            .gap(px(8.))
+            .min_w_0()
+            .child(symbol.text_color(rgb(MUTED)))
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::MEDIUM)
+                    .truncate()
+                    .child(text(title)),
+            ),
+    )
+}
+fn panel(title: &str, name: IconName) -> Div {
+    panel_shell().child(panel_header(title, icon(name)))
+}
+fn status_pill(kind: &CoreStatusKind, colored_text: bool) -> Div {
+    use CoreStatusKind::*;
+    let (key, color) = match kind {
+        NoRiotInstall => ("noRiotInstall", PRIMARY),
+        RiotClientClosed => ("riotClientClosed", MUTED),
+        RiotClientOnly => ("riotClientOnly", SUCCESS),
+        ValorantLaunching => ("valorantLaunching", 0xf1c15e),
+        ValorantReady => ("valorantReady", SUCCESS),
+        AuthExpired => ("authExpired", PRIMARY),
+        Disconnected => ("disconnected", MUTED),
+        Degraded => ("degraded", 0xf1c15e),
+        Error => ("error", PRIMARY),
+    };
+    row()
+        .gap_1()
+        .text_xs()
+        .text_color(rgb(if colored_text { color } else { FOREGROUND }))
+        .child(dot(color))
+        .child(text(&format!("status.pill.{key}")))
+}
+fn account_ready(value: &DiagnosticSnapshot) -> bool {
+    value.access_token_ready && value.entitlement_token_ready
+}
+fn local_art(path: Option<&str>) -> Option<gpui_kit::Img> {
+    path.filter(|path| !path.starts_with("https://"))
+        .map(|path| img(PathBuf::from(path)))
+}

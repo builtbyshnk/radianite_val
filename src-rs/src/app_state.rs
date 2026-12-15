@@ -3,9 +3,8 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-use tauri::AppHandle;
 use tokio::{
-    sync::{oneshot, Mutex, MutexGuard, RwLock},
+    sync::{oneshot, watch, Mutex, MutexGuard, Notify, RwLock},
     task::JoinHandle,
 };
 
@@ -24,7 +23,8 @@ use crate::{
 
 #[derive(Clone)]
 pub struct AppState {
-    pub voice: crate::voice_overlay::VoiceOverlay,
+    updates: watch::Sender<()>,
+    refresh: Arc<Notify>,
     inner: Arc<RwLock<AppInner>>,
     monitor: Arc<Mutex<Option<MonitorHandle>>>,
     discord: Arc<Mutex<DiscordRpcManager>>,
@@ -50,13 +50,6 @@ struct MonitorHandle {
     join: JoinHandle<()>,
 }
 
-pub struct AppliedChanges {
-    pub status: Option<CoreStatus>,
-    pub live_snapshot: Option<Option<LiveSnapshot>>,
-    pub diagnostics: Option<DiagnosticSnapshot>,
-    pub rpc_status: Option<RpcStatus>,
-}
-
 impl AppState {
     pub fn new() -> Self {
         let status = CoreStatus::new(
@@ -67,7 +60,8 @@ impl AppState {
         let diagnostics = DiagnosticSnapshot::empty(status.clone());
 
         Self {
-            voice: crate::voice_overlay::VoiceOverlay::default(),
+            updates: watch::channel(()).0,
+            refresh: Arc::new(Notify::new()),
             inner: Arc::new(RwLock::new(AppInner {
                 status,
                 diagnostics,
@@ -92,32 +86,34 @@ impl AppState {
         }
     }
 
+    pub fn subscribe(&self) -> watch::Receiver<()> {
+        self.updates.subscribe()
+    }
+
+    pub fn refresh_monitor(&self) {
+        self.refresh.notify_one();
+    }
+
+    pub async fn wait_for_refresh(&self) {
+        self.refresh.notified().await;
+    }
+
     pub async fn lock_settings(&self) -> MutexGuard<'_, ()> {
         self.settings_lock.lock().await
     }
 
-    pub fn dev_mode(&self) -> Option<bool> {
-        #[cfg(debug_assertions)]
-        return Some(self.dev_mode.load(std::sync::atomic::Ordering::Relaxed));
-        #[cfg(not(debug_assertions))]
-        None
+    #[cfg(debug_assertions)]
+    pub fn dev_mode(&self) -> bool {
+        self.dev_mode.load(std::sync::atomic::Ordering::Relaxed)
     }
 
-    pub async fn set_dev_mode(&self, app: AppHandle, enabled: bool) -> Result<(), String> {
-        #[cfg(debug_assertions)]
-        {
-            let _guard = self.lock_settings().await;
-            self.stop_monitor().await;
-            self.dev_mode
-                .store(enabled, std::sync::atomic::Ordering::Relaxed);
-            self.start_monitor(app).await;
-            Ok(())
-        }
-        #[cfg(not(debug_assertions))]
-        {
-            let _ = (app, enabled);
-            Err("Mock data is only available in development builds".to_string())
-        }
+    #[cfg(debug_assertions)]
+    pub async fn set_dev_mode(&self, enabled: bool) {
+        let _guard = self.lock_settings().await;
+        self.stop_monitor().await;
+        self.dev_mode
+            .store(enabled, std::sync::atomic::Ordering::Relaxed);
+        self.start_monitor().await;
     }
 
     pub async fn start_overlay_server(&self) -> OverlayStatus {
@@ -143,7 +139,7 @@ impl AppState {
         self.overlay_status().await
     }
 
-    pub async fn start_monitor(&self, app: AppHandle) -> CoreStatus {
+    pub async fn start_monitor(&self) -> CoreStatus {
         let mut monitor = self.monitor.lock().await;
         if monitor.is_some() {
             return self.status().await;
@@ -159,7 +155,7 @@ impl AppState {
         let (stop_tx, stop_rx) = oneshot::channel();
         let state = self.clone();
         let join = tokio::spawn(async move {
-            run_monitor_loop(state, app, stop_rx).await;
+            run_monitor_loop(state, stop_rx).await;
         });
 
         *monitor = Some(MonitorHandle { stop_tx, join });
@@ -167,7 +163,8 @@ impl AppState {
     }
 
     pub async fn stop_monitor(&self) -> CoreStatus {
-        let handle = self.monitor.lock().await.take();
+        let mut monitor = self.monitor.lock().await;
+        let handle = monitor.take();
         if let Some(handle) = handle {
             let _ = handle.stop_tx.send(());
             let _ = handle.join.await;
@@ -208,6 +205,7 @@ impl AppState {
 
     pub async fn set_overlay_theme(&self, theme: String) {
         *self.overlay_theme.write().await = theme;
+        self.updates.send_replace(());
     }
 
     pub async fn overlay_hide_details(&self) -> bool {
@@ -216,6 +214,7 @@ impl AppState {
 
     pub async fn set_overlay_hide_details(&self, hide: bool) {
         *self.overlay_hide_details.write().await = hide;
+        self.updates.send_replace(());
     }
 
     pub async fn app_snapshot(&self) -> AppSnapshot {
@@ -235,31 +234,41 @@ impl AppState {
 
     pub async fn set_overlay_status(&self, status: OverlayStatus) {
         *self.overlay_status.write().await = status;
+        self.updates.send_replace(());
     }
 
     pub async fn set_rpc_enabled(&self, enabled: bool) -> RpcStatus {
         let snapshot = self.live_snapshot().await;
-        self.discord
+        let status = self
+            .discord
             .lock()
             .await
-            .set_enabled(enabled, snapshot.as_ref())
+            .set_enabled(enabled, snapshot.as_ref());
+        self.updates.send_replace(());
+        status
     }
 
     pub async fn set_rpc_locale(&self, locale: String) -> RpcStatus {
         let content = self.content_cache.get(&locale).await.ok();
         let snapshot = self.live_snapshot().await;
-        self.discord
+        let status = self
+            .discord
             .lock()
             .await
-            .set_locale(locale, content, snapshot.as_ref())
+            .set_locale(locale, content, snapshot.as_ref());
+        self.updates.send_replace(());
+        status
     }
 
     pub async fn set_rpc_privacy(&self, privacy: RpcPrivacy) -> RpcStatus {
         let snapshot = self.live_snapshot().await;
-        self.discord
+        let status = self
+            .discord
             .lock()
             .await
-            .set_privacy(privacy, snapshot.as_ref())
+            .set_privacy(privacy, snapshot.as_ref());
+        self.updates.send_replace(());
+        status
     }
 
     pub async fn valorant_presentation(
@@ -295,77 +304,37 @@ impl AppState {
         self.public_cache.get().cloned()
     }
 
-    pub async fn apply_poll_result(&self, result: PollResult) -> AppliedChanges {
-        let (
-            status_change,
-            snapshot_change,
-            diagnostics_change,
-            snapshot_for_rpc,
-            snapshot_cleared,
-        ) = {
+    pub async fn apply_poll_result(&self, result: PollResult) {
+        let (changed, snapshot, snapshot_cleared) = {
             let mut inner = self.inner.write().await;
-            let mut live_snapshot = result.live_snapshot;
-            if let Some(snapshot) = &mut live_snapshot {
+            let mut snapshot = result.live_snapshot;
+            if let Some(snapshot) = &mut snapshot {
                 assign_session_started_at(inner.live_snapshot.as_ref(), snapshot);
             }
-
-            let status_change = if inner.status != result.status {
-                Some(result.status.clone())
-            } else {
-                None
-            };
-            let snapshot_change = if inner.live_snapshot != live_snapshot {
-                Some(live_snapshot.clone())
-            } else {
-                None
-            };
-            let diagnostics_change = if inner.diagnostics != result.diagnostics {
-                Some(result.diagnostics.clone())
-            } else {
-                None
-            };
-
+            let changed = inner.status != result.status
+                || inner.diagnostics != result.diagnostics
+                || inner.live_snapshot != snapshot;
+            let snapshot_cleared = inner.live_snapshot.is_some() && snapshot.is_none();
             inner.status = result.status;
             inner.diagnostics = result.diagnostics;
-            inner.live_snapshot = live_snapshot.clone();
-
-            let snapshot_cleared = snapshot_change == Some(None);
-            (
-                status_change,
-                snapshot_change,
-                diagnostics_change,
-                live_snapshot,
-                snapshot_cleared,
-            )
+            inner.live_snapshot = snapshot.clone();
+            (changed, snapshot, snapshot_cleared)
         };
 
-        let rpc_status = if let Some(snapshot) = snapshot_for_rpc.as_ref() {
+        let rpc_changed = if let Some(snapshot) = snapshot.as_ref() {
             let mut discord = self.discord.lock().await;
             let before = discord.status();
-            let after = discord.update_snapshot(snapshot);
-            if after != before {
-                Some(after)
-            } else {
-                None
-            }
+            discord.update_snapshot(snapshot) != before
         } else if snapshot_cleared {
             let mut discord = self.discord.lock().await;
             let before = discord.status();
-            let after = discord.clear_snapshot();
-            if after != before {
-                Some(after)
-            } else {
-                None
-            }
+            discord.clear_snapshot() != before
         } else {
-            None
+            false
         };
 
-        AppliedChanges {
-            status: status_change,
-            live_snapshot: snapshot_change,
-            diagnostics: diagnostics_change,
-            rpc_status,
+        if changed || rpc_changed {
+            self.updates.send_replace(());
         }
     }
 
@@ -374,6 +343,7 @@ impl AppState {
         inner.status = status.clone();
         inner.diagnostics.status = status;
         inner.diagnostics.touch();
+        self.updates.send_replace(());
     }
 }
 
@@ -521,7 +491,8 @@ mod tests {
             true,
             LocalizedMessage::key("status.message.riotOnly"),
         );
-        let changes = state
+        let changes = state.subscribe();
+        state
             .apply_poll_result(PollResult {
                 diagnostics: DiagnosticSnapshot::empty(closed.clone()),
                 status: closed,
@@ -529,8 +500,8 @@ mod tests {
             })
             .await;
 
-        assert_eq!(changes.live_snapshot, Some(None));
-        assert!(changes.rpc_status.is_some());
+        assert!(changes.has_changed().unwrap());
+        assert!(state.live_snapshot().await.is_none());
         assert!(state.rpc_status().await.preview.is_none());
     }
 }

@@ -9,6 +9,7 @@ Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-s
 **Don't assume. Don't hide confusion. Surface tradeoffs.**
 
 Before implementing:
+
 - State your assumptions explicitly. If uncertain, ask.
 - If multiple interpretations exist, present them - don't pick silently.
 - If a simpler approach exists, say so. Push back when warranted.
@@ -31,12 +32,14 @@ Ask yourself: "Would a senior engineer say this is overcomplicated?" If yes, sim
 **Touch only what you must. Clean up only your own mess.**
 
 When editing existing code:
+
 - Don't "improve" adjacent code, comments, or formatting.
 - Don't refactor things that aren't broken.
 - Match existing style, even if you'd do it differently.
 - If you notice unrelated dead code, mention it - don't delete it.
 
 When your changes create orphans:
+
 - Remove imports/variables/functions that YOUR changes made unused.
 - Don't remove pre-existing dead code unless asked.
 
@@ -47,11 +50,13 @@ The test: Every changed line should trace directly to the user's request.
 **Define success criteria. Loop until verified.**
 
 Transform tasks into verifiable goals:
+
 - "Add validation" -> "Write tests for invalid inputs, then make them pass"
 - "Fix the bug" -> "Write a test that reproduces it, then make it pass"
 - "Refactor X" -> "Ensure tests pass before and after"
 
 For multi-step tasks, state a brief plan:
+
 ```
 1. [Step] -> verify: [check]
 2. [Step] -> verify: [check]
@@ -70,11 +75,11 @@ These instructions apply to the whole repository. If a deeper `AGENT.md` is adde
 
 ## Project Shape
 
-- This is a Tauri 2 desktop app named `radianite`.
-- Frontend code lives in `src-ui/` and uses Vite, Svelte 5, TypeScript, Tailwind CSS 4, and shadcn-svelte-style UI components.
-- Rust/Tauri code lives in `src-rs/`.
+- Radianite is a native desktop app built with Rust, GPUI, and GPUI Kit.
+- The original Vite/Svelte dashboard lives in `src-ui/` as the visual reference and source of the shared UI translations.
+- The Cargo project lives in `src-rs/`. The native desktop UI lives in `src-rs/src/dashboard/` and `src-rs/src/dashboard.rs`.
 - Static web assets live in `public/`.
-- Tauri icons, capabilities, config, and generated Rust artifacts live under `src-rs/`.
+- Desktop artwork and fonts live in `src-rs/icons/` and `src-rs/fonts/`.
 - CI lives in `.github/workflows/`.
 - Local agent/skill configuration lives in `.agents/` and `.codex/`.
 - Build output and dependencies such as `dist/`, `node_modules/`, and `src-rs/target/` are generated and should not be edited directly.
@@ -85,34 +90,26 @@ These instructions apply to the whole repository. If a deeper `AGENT.md` is adde
 - Put reusable Svelte UI primitives in `src-ui/components/`.
 - Put shared frontend helpers in `src-ui/lib/`.
 - Keep frontend assets that are imported by Svelte under `src-ui/assets/`; keep browser-served static assets under `public/`.
-- Keep Tauri commands, app state, integrations, and platform code under `src-rs/src/`.
+- Keep the desktop UI, app state, integrations, and platform code under `src-rs/src/`.
 - Keep Riot client integration code under `src-rs/src/riot/`.
 - Do not create new top-level source directories unless the change genuinely needs a new ownership boundary.
 - Prefer the existing `@/` alias for imports from `src-ui`.
 
-## Rust vs TypeScript
+## Desktop and web code
 
-Over time we want more logic in Rust (`src-rs/`) and less in TypeScript (`src-ui/`). Rust stays in `src-rs/`; `src-ui/` remains TypeScript/Svelte for the UI. This is not about building UI in Rust.
-
-Before writing code, decide where it belongs:
-
-- **Core logic** always lives in Rust.
-- **Heavy and medium logic** should land in Rust when practical; expose it to the UI through Tauri commands or events instead of reimplementing it in TypeScript.
-- **TypeScript/Svelte** is for the UI layer: components, layout, user input, and thin glue that calls into Rust.
-
-This is not a rule to always pick Rust. Use judgment — if something is clearly view-only or trivial frontend wiring, keep it in TypeScript.
+Use Rust for the desktop app and its integrations. Keep the OBS Browser Source client under `src-rs/src/overlay/` and the public website under `docs/`.
 
 ## Package And Tooling
 
 - Use Bun for JavaScript package management and scripts. The lockfile is `bun.lock`.
 - Do not add `package-lock.json`, `yarn.lock`, or `pnpm-lock.yaml`.
 - Use Cargo for Rust dependencies and keep `src-rs/Cargo.lock` committed.
-- Use the existing Vite and Tauri configuration unless the task specifically requires changing it.
+- Use the existing Vite configuration for the Svelte reference and website tooling.
 
 ## Build, Test, And Verify
 
 - Frontend typecheck/build: `bun run build`.
-- Tauri CLI entrypoint: `bun run tauri`.
+- Native desktop entrypoint: `cargo run --manifest-path src-rs/Cargo.toml`. Add `-- --mock` to preview mock VALORANT data in debug builds.
 - Rust formatting check from `src-rs/`: `cargo fmt --check`.
 - Rust lint from `src-rs/`: `cargo clippy -- -D warnings`.
 - Rust tests from `src-rs/`: `cargo test`.

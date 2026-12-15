@@ -1,4 +1,5 @@
 use serde::Deserialize;
+use std::sync::LazyLock;
 
 pub const SYSTEM_LOCALE: &str = "system";
 const FALLBACK_LOCALE: &str = "en-US";
@@ -12,15 +13,29 @@ struct LocaleRegistry {
 struct Locale {
     tag: String,
     ui: bool,
+    #[serde(rename = "nativeName")]
+    native_name: String,
 }
 
-fn ui_locales() -> impl Iterator<Item = String> {
-    serde_json::from_str::<LocaleRegistry>(include_str!("../../locale-registry.json"))
+static LOCALES: LazyLock<LocaleRegistry> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../locale-registry.json"))
         .expect("locale registry must be valid")
+});
+
+pub fn native_name(tag: &str) -> Option<&'static str> {
+    LOCALES
         .locales
-        .into_iter()
+        .iter()
+        .find(|locale| locale.tag == tag)
+        .map(|locale| locale.native_name.as_str())
+}
+
+pub fn ui_locales() -> impl Iterator<Item = String> {
+    LOCALES
+        .locales
+        .iter()
         .filter(|locale| locale.ui)
-        .map(|locale| locale.tag)
+        .map(|locale| locale.tag.clone())
 }
 
 pub fn ensure_ui_locale(preference: &str) -> Result<(), String> {
