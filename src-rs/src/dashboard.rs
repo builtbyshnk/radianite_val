@@ -1,19 +1,22 @@
 mod discord_preview;
 mod match_view;
 pub(crate) mod preferences;
+mod release_notes;
 
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use gpui_kit::{
     assets::IconName,
+    base::{transition, Interpolate, Presence, Transition},
     component::{
         button::{Button, ButtonVariants as _},
         ActiveTheme as _, Disableable as _, Icon, Sizable as _,
     },
     div, img,
     prelude::*,
-    px, rgb, rgba, App, ClipboardItem, Context, Div, FontWeight, Image, ImageFormat, IntoElement,
-    Render, SharedString, Task, Window,
+    px, rgb, rgba, Animation, AnimationExt as _, AnyElement, App, ClipboardItem, Context, Div,
+    ElementId, FontWeight, Image, ImageFormat, IntoElement, Render, Rgba, SharedString, Task,
+    Window,
 };
 
 use crate::{
@@ -37,6 +40,7 @@ const SUCCESS: u32 = 0x54c87d;
 pub struct Dashboard {
     snapshot: Option<AppSnapshot>,
     settings_dialog: gpui_kit::Entity<preferences::SettingsDialog>,
+    release_notes: gpui_kit::Entity<release_notes::ReleaseNotes>,
     mark: Arc<Image>,
     title_mark: Arc<Image>,
     presentation: Option<ValorantPresentation>,
@@ -99,6 +103,7 @@ impl Dashboard {
         let mut dashboard = Self {
             snapshot: None,
             settings_dialog,
+            release_notes: cx.new(release_notes::ReleaseNotes::new),
             mark: Arc::new(Image::from_bytes(
                 ImageFormat::Png,
                 include_bytes!("../icons/128x128.png").to_vec(),
@@ -286,7 +291,7 @@ impl Dashboard {
             .spawn(async move { state.set_rpc_enabled(enabled).await });
     }
 
-    fn title_bar(&self, cx: &mut Context<Self>) -> Div {
+    fn title_bar(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let status = self
             .snapshot
             .as_ref()
@@ -297,6 +302,7 @@ impl Dashboard {
             .h(px(25.))
             .text_size(px(11.25))
             .disabled(self.monitor_busy || status.is_none())
+            .loading(self.monitor_busy)
             .label(text(if monitored {
                 "titleBar.stopMonitoring"
             } else {
@@ -345,7 +351,7 @@ impl Dashboard {
                             .child("Radianite"),
                     )
                     .child(mono(cx).text_xs().text_color(rgb(MUTED)).child(VERSION))
-                    .children(status.map(|status| status_pill(&status.kind, true))),
+                    .children(status.map(|status| status_pill(&status.kind, true, window, cx))),
             )
             .child(
                 row()
@@ -406,7 +412,7 @@ impl Dashboard {
             )
     }
 
-    fn diagnostics(&self) -> Div {
+    fn diagnostics(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let diagnostics = self.snapshot.as_ref().map(|state| &state.diagnostics);
         let checks = [
             (
@@ -425,7 +431,12 @@ impl Dashboard {
                     .into_iter()
                     .enumerate()
                     .map(|(index, (label, ready))| {
-                        let color = rgb(if ready { SUCCESS } else { MUTED });
+                        let color = status_color(
+                            ("diagnostic-status", index),
+                            if ready { SUCCESS } else { MUTED },
+                            window,
+                            cx,
+                        );
                         row()
                             .justify_between()
                             .gap_2()
@@ -523,7 +534,7 @@ impl Dashboard {
                     .child(mono(cx).text_size(px(11.25)).child("720 × 200")),
             )
             .child(if preview_available {
-                self.obs_preview(settings)
+                fade_in(self.obs_preview(settings), "obs-preview", cx)
             } else {
                 row()
                     .justify_center()
@@ -533,6 +544,7 @@ impl Dashboard {
                     .gap_2()
                     .child(obs_icon())
                     .child(note(text("overlay.previewUnavailable")))
+                    .into_any_element()
             })
     }
 
@@ -645,7 +657,12 @@ impl Dashboard {
         let connected = status.is_some_and(|status| status.connected);
         let can_toggle = status.is_some_and(|status| status.configured || status.enabled);
         let preview = status.and_then(|status| status.preview.as_ref());
-        let color = if connected { SUCCESS } else { MUTED };
+        let color = status_color(
+            "discord-connection",
+            if connected { SUCCESS } else { MUTED },
+            window,
+            cx,
+        );
         panel_shell()
             .flex_1()
             .gap(px(9.))
@@ -672,7 +689,7 @@ impl Dashboard {
                     .gap_2()
                     .text_sm()
                     .font_weight(FontWeight::MEDIUM)
-                    .text_color(rgb(color))
+                    .text_color(color)
                     .child(dot(color))
                     .child(text(if connected {
                         "common.connected"
@@ -697,8 +714,12 @@ impl Dashboard {
                         } else {
                             "discord.notConfigured"
                         }))
+                        .into_any_element()
                 },
-                |preview| discord_preview::card(preview, &self.mark, window, cx),
+                |preview| {
+                    let card = discord_preview::card(preview, &self.mark, window, cx);
+                    fade_in(card, "discord-preview", cx)
+                },
             ))
     }
 
@@ -798,6 +819,7 @@ impl Dashboard {
                     "voice.showOnScreen"
                 }))
                 .disabled(busy)
+                .loading(busy)
                 .on_click(cx.listener(|view, _, _, cx| view.toggle_voice_window(cx)))
         });
         #[cfg(not(any(windows, target_os = "linux")))]
@@ -898,10 +920,22 @@ impl Dashboard {
                         item(IconName::Tag, "updates.currentVersion", VERSION.into())
                             .id("current-release")
                             .cursor_pointer()
-                            .on_click(|_, _, cx| cx.open_url(releases::URL)),
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                view.release_notes
+                                    .update(cx, |notes, cx| notes.open(None, window, cx));
+                            })),
                     )
                     .children(version.map(|version| {
                         item(IconName::Sparkles, "updates.latestVersion", version.into())
+                            .id("latest-release")
+                            .cursor_pointer()
+                            .on_click(cx.listener(|view, _, window, cx| {
+                                if let Some(release) = view.release.clone() {
+                                    view.release_notes.update(cx, |notes, cx| {
+                                        notes.open(Some(release), window, cx)
+                                    });
+                                }
+                            }))
                     }))
                     .child(
                         item(
@@ -948,6 +982,7 @@ impl Dashboard {
                             .icon(icon(IconName::RefreshCw))
                             .label(text("updates.check"))
                             .disabled(self.checking)
+                            .loading(self.checking)
                             .on_click(cx.listener(|view, _, _, cx| view.check_updates(cx))),
                     )
                     .child(
@@ -961,7 +996,7 @@ impl Dashboard {
             )
     }
 
-    fn footer(&self, cx: &mut Context<Self>) -> Div {
+    fn footer(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let elapsed = cx.global::<Desktop>().started.elapsed().as_secs();
         let time = format!(
             "{:02}:{:02}:{:02}",
@@ -995,7 +1030,9 @@ impl Dashboard {
             .px(px(15.))
             .gap(px(18.75))
             .children(
-                snapshot.map(|snapshot| status_pill(&snapshot.diagnostics.status.kind, false)),
+                snapshot.map(|snapshot| {
+                    status_pill(&snapshot.diagnostics.status.kind, false, window, cx)
+                }),
             )
             .child(
                 row()
@@ -1031,6 +1068,7 @@ impl Render for DashboardSurface {
                     .cached(gpui_kit::StyleRefinement::default().size_full()),
             )
             .child(self.1.clone())
+            .child(self.0.read(cx).release_notes.clone())
     }
 }
 
@@ -1052,7 +1090,7 @@ impl Render for Dashboard {
             .font_family(cx.theme().font_family.clone())
             .text_size(px(scale))
             .line_height(px(1.45 * scale))
-            .child(self.title_bar(cx))
+            .child(self.title_bar(window, cx))
             .child(
                 div()
                     .id("dashboard-scroll")
@@ -1077,7 +1115,7 @@ impl Render for Dashboard {
                                         .gap(px(9.5))
                                         .min_w(px(330.))
                                         .flex_basis(gpui_kit::relative(0.3825))
-                                        .child(self.diagnostics())
+                                        .child(self.diagnostics(window, cx))
                                         .child(self.obs(cx)),
                                 ),
                             )
@@ -1091,7 +1129,7 @@ impl Render for Dashboard {
                             ),
                     ),
             )
-            .child(self.footer(cx))
+            .child(self.footer(window, cx))
     }
 }
 
@@ -1153,12 +1191,8 @@ fn icon(name: IconName) -> Icon {
     };
     Icon::default().data(asset).small()
 }
-fn dot(color: u32) -> Div {
-    div()
-        .size(px(6.))
-        .flex_shrink_0()
-        .rounded_full()
-        .bg(rgb(color))
+fn dot(color: Rgba) -> Div {
+    div().size(px(6.)).flex_shrink_0().rounded_full().bg(color)
 }
 fn tool_button(id: &'static str, name: IconName, label: SharedString) -> Button {
     Button::new(id)
@@ -1200,7 +1234,73 @@ fn panel_header(title: &str, symbol: Icon) -> Div {
 fn panel(title: &str, name: IconName) -> Div {
     panel_shell().child(panel_header(title, icon(name)))
 }
-fn status_pill(kind: &CoreStatusKind, colored_text: bool) -> Div {
+#[derive(Clone, PartialEq)]
+struct StatusColor(Rgba);
+
+impl Interpolate for StatusColor {
+    fn interpolate(&self, target: &Self, progress: f32) -> Self {
+        Self(gpui_kit::Interpolate::interpolate(
+            self.0, target.0, progress,
+        ))
+    }
+}
+
+fn status_color(id: impl Into<ElementId>, color: u32, window: &mut Window, cx: &mut App) -> Rgba {
+    let motion = &cx.theme().motion;
+    let policy = Transition::new(motion.duration_normal).easing(motion.easing_move.clone());
+    transition(id.into(), StatusColor(rgb(color)), policy, window, cx).0
+}
+
+fn dialog_progress(id: &'static str, open: bool, window: &mut Window, cx: &mut App) -> Option<f32> {
+    let motion = &cx.theme().motion;
+    let sample = Presence::new(id, open)
+        .transition(Transition::new(motion.duration_normal).easing(motion.easing_move.clone()))
+        .sample(window, cx);
+    sample
+        .should_render()
+        .then_some(sample.progress.clamp(0., 1.))
+}
+
+fn dialog_popup(popup: Div, progress: f32, open: bool) -> Div {
+    popup
+        .relative()
+        .top(px(7. * (1. - progress)))
+        .opacity(progress)
+        .occlude()
+        .when(!open, |popup| {
+            popup.child(div().absolute().inset_0().occlude())
+        })
+}
+
+fn dialog_backdrop(progress: f32) -> Div {
+    div()
+        .absolute()
+        .inset_0()
+        .occlude()
+        .bg(rgba(0x00000099).opacity(progress))
+}
+
+fn fade_in(element: Div, id: impl Into<ElementId>, cx: &App) -> AnyElement {
+    let motion = &cx.theme().motion;
+    if motion.duration_fast.is_zero() {
+        return element.into_any_element();
+    }
+    let easing = motion.easing_enter.clone();
+    element
+        .with_animation(
+            id,
+            Animation::new(motion.duration_fast).with_easing(move |t| easing.sample(t)),
+            |element, progress| element.opacity(0.55 + 0.45 * progress),
+        )
+        .into_any_element()
+}
+
+fn status_pill(
+    kind: &CoreStatusKind,
+    colored_text: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> Div {
     use CoreStatusKind::*;
     let (key, color) = match kind {
         NoRiotInstall => ("noRiotInstall", PRIMARY),
@@ -1213,10 +1313,16 @@ fn status_pill(kind: &CoreStatusKind, colored_text: bool) -> Div {
         Degraded => ("degraded", 0xf1c15e),
         Error => ("error", PRIMARY),
     };
+    let channel = if colored_text {
+        "title-status"
+    } else {
+        "footer-status"
+    };
+    let color = status_color(channel, color, window, cx);
     row()
         .gap_1()
         .text_xs()
-        .text_color(rgb(if colored_text { color } else { FOREGROUND }))
+        .text_color(if colored_text { color } else { rgb(FOREGROUND) })
         .child(dot(color))
         .child(text(&format!("status.pill.{key}")))
 }

@@ -7,7 +7,7 @@ use crate::{
 };
 
 impl Dashboard {
-    pub(super) fn match_panel(&self, cx: &App) -> Div {
+    pub(super) fn match_panel(&self, cx: &App) -> AnyElement {
         let snapshot = self
             .snapshot
             .as_ref()
@@ -34,31 +34,35 @@ impl Dashboard {
                 .and_then(|art| art.map_splash_url.as_deref())
                 .filter(|path| !path.starts_with("https://"))
                 .map(PathBuf::from);
-            return panel.child(
-                canvas(
-                    move |bounds, window, cx| {
-                        let map_art = map_path
-                            .as_ref()
-                            .and_then(|path| window.use_asset::<CoverMap>(path, cx))
-                            .flatten()
-                            .map(img);
-                        let mut cover =
-                            live_cover(facts, map_art, agent_art, rank_art, bounds.size)
-                                .into_any_element();
-                        cover.prepaint_as_root(
-                            bounds.origin,
-                            size(bounds.size.width.into(), bounds.size.height.into()),
-                            window,
-                            cx,
-                        );
-                        cover
-                    },
-                    |_, mut cover, window, cx| cover.paint(window, cx),
-                )
-                .w_full()
-                .flex_grow(1.)
-                .aspect_ratio(16. / 9.)
-                .overflow_hidden(),
+            return fade_in(
+                panel.child(
+                    canvas(
+                        move |bounds, window, cx| {
+                            let map_art = map_path
+                                .as_ref()
+                                .and_then(|path| window.use_asset::<CoverMap>(path, cx))
+                                .flatten()
+                                .map(img);
+                            let mut cover =
+                                live_cover(facts, map_art, agent_art, rank_art, bounds.size)
+                                    .into_any_element();
+                            cover.prepaint_as_root(
+                                bounds.origin,
+                                size(bounds.size.width.into(), bounds.size.height.into()),
+                                window,
+                                cx,
+                            );
+                            cover
+                        },
+                        |_, mut cover, window, cx| cover.paint(window, cx),
+                    )
+                    .w_full()
+                    .flex_grow(1.)
+                    .aspect_ratio(16. / 9.)
+                    .overflow_hidden(),
+                ),
+                "live-match-cover",
+                cx,
             );
         }
 
@@ -69,7 +73,7 @@ impl Dashboard {
             Some(_) => ("match.serviceTitle", "match.serviceDescription"),
         };
         panel
-            .child(
+            .child(fade_in(
                 column()
                     .min_h(px(172.))
                     .flex_1()
@@ -83,7 +87,9 @@ impl Dashboard {
                             .child(div().font_weight(FontWeight::SEMIBOLD).child(text(title)))
                             .child(note(text(description)).text_sm().line_height(px(18.75))),
                     ),
-            )
+                title,
+                cx,
+            ))
             .child(fact_row(
                 [
                     ("match.player", facts.player, IconName::User),
@@ -104,6 +110,7 @@ impl Dashboard {
                 ],
                 cx,
             ))
+            .into_any_element()
     }
 }
 

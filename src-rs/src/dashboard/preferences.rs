@@ -1,14 +1,11 @@
 use gpui_kit::{
-    base::{
-        spring, Dialog, Easing, LogicalStyledExt as _, Presence, Switch as BaseSwitch,
-        TextSelection, Transition,
-    },
+    base::{spring, Dialog, Easing, LogicalStyledExt as _, Switch as BaseSwitch, TextSelection},
     component::{
         menu::{DropdownMenu as _, PopupMenuItem},
         switch::Switch,
     },
     rems, AnyElement, Bounds, Element, ElementId, FocusHandle, GlobalElementId, InspectorElementId,
-    LayoutId, MouseButton, Pixels, Rems, WeakEntity, WeakFocusHandle,
+    LayoutId, Pixels, Rems, WeakEntity, WeakFocusHandle,
 };
 
 use super::*;
@@ -72,7 +69,6 @@ impl Page {
 }
 
 const SETTINGS_DURATION: Duration = Duration::from_millis(150);
-const SETTINGS_START_SCALE: f32 = 0.95;
 const SETTINGS_REM: f32 = 15.;
 
 pub(crate) struct SettingsDialog {
@@ -113,6 +109,9 @@ impl SettingsDialog {
     }
 
     fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.open {
+            return;
+        }
         self.open = false;
         if let Some(focus) = self.previous_focus.take().and_then(|focus| focus.upgrade()) {
             focus.focus(window, cx);
@@ -129,16 +128,9 @@ impl Render for SettingsDialog {
         let Some(dashboard) = self.dashboard.as_ref() else {
             return div().into_any_element();
         };
-        let motion = &cx.theme().motion;
-        let ease = motion.easing_enter.clone();
-        let sample = Presence::new("settings-dialog", self.open)
-            .transition(Transition::new(motion.duration_normal).ease(move |t| ease.sample(t)))
-            .sample(window, cx);
-        if !sample.should_render() {
+        let Some(progress) = dialog_progress("settings-dialog", self.open, window, cx) else {
             return div().into_any_element();
-        }
-        let opacity = sample.progress.clamp(0., 1.);
-        let scale = SETTINGS_START_SCALE + (1. - SETTINGS_START_SCALE) * opacity;
+        };
         let active = self.page;
         let sidebar = column()
             .w(settings_length(195.))
@@ -158,20 +150,31 @@ impl Render for SettingsDialog {
                     .child(text("settings.title")),
             )
             .children(Page::ALL.into_iter().map(|page| {
+                let selected = page == active;
+                let motion = &cx.theme().motion;
+                let highlight = transition(
+                    ElementId::from(("settings-page-highlight", page as usize)),
+                    if selected { 1. } else { 0. },
+                    Transition::new(motion.duration_fast).easing(motion.easing_move.clone()),
+                    window,
+                    cx,
+                );
                 Button::new(page.title())
                     .ghost()
                     .small()
                     .h(settings_length(31.))
                     .w_full()
                     .px(settings_length(9.375))
-                    .when(page == active, |button| button.bg(rgb(0x202023)))
+                    .when(highlight > 0., |button| {
+                        button.bg(rgba(0x202023ff).opacity(highlight))
+                    })
                     .accessibility_label(text(page.title()))
                     .child(
                         row()
                             .w_full()
                             .gap(settings_length(9.375))
                             .min_w_0()
-                            .text_color(rgb(if page == active { FOREGROUND } else { MUTED }))
+                            .text_color(rgb(if selected { FOREGROUND } else { MUTED }))
                             .child(
                                 row()
                                     .size(settings_length(15.))
@@ -190,7 +193,7 @@ impl Render for SettingsDialog {
                             ),
                     )
                     .on_click(cx.listener(move |settings, _, _, cx| {
-                        if settings.page != page {
+                        if settings.open && settings.page != page {
                             settings.page = page;
                             cx.notify();
                         }
@@ -210,7 +213,11 @@ impl Render for SettingsDialog {
                     .flex_1()
                     .min_w_0()
                     .overflow_y_scroll()
-                    .child(page_content(active, dashboard, cx)),
+                    .child(fade_in(
+                        page_content(active, dashboard, cx),
+                        ("settings-page-content", active as usize),
+                        cx,
+                    )),
             )
             .child(
                 div()
@@ -232,26 +239,20 @@ impl Render for SettingsDialog {
             );
 
         let viewport = window.viewport_size();
-        let width = px(844.).min(viewport.width - px(32.)) * scale;
-        let height = (viewport.height.min(px(600.)) - px(30.)) * scale;
+        let width = px(844.).min(viewport.width - px(32.));
+        let height = px(570.).min(viewport.height - px(30.));
         let popup = column()
-            .relative()
             .w(width)
             .h(height)
-            .rounded(px(13.125) * scale)
-            .border(px(2.) * scale)
+            .rounded(px(13.125))
+            .border(px(2.))
             .border_color(rgb(0x49494b))
             .bg(rgb(0x111113))
             .shadow_lg()
             .overflow_hidden()
-            .occlude()
-            .opacity(opacity)
             .child(ScaledSettings {
                 child: body.into_any_element(),
-                rem_size: px(SETTINGS_REM) * scale,
-            })
-            .when(!self.open, |popup| {
-                popup.child(div().absolute().inset_0().occlude())
+                rem_size: px(SETTINGS_REM),
             });
         let dialog = cx.weak_entity();
         Dialog::new(cx)
@@ -263,23 +264,14 @@ impl Render for SettingsDialog {
             .request_close(move |_, window, cx| {
                 let _ = dialog.update(cx, |dialog, cx| dialog.close(window, cx));
             })
-            .backdrop(
-                div()
-                    .absolute()
-                    .inset_0()
-                    .occlude()
-                    .bg(rgba(0x00000099).opacity(opacity))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|settings, _, window, cx| {
-                            cx.stop_propagation();
-                            if settings.open {
-                                settings.close(window, cx);
-                            }
-                        }),
-                    ),
-            )
-            .popup(popup)
+            .backdrop(dialog_backdrop(progress).on_mouse_down(
+                gpui_kit::MouseButton::Left,
+                cx.listener(|settings, _, window, cx| {
+                    cx.stop_propagation();
+                    settings.close(window, cx);
+                }),
+            ))
+            .popup(dialog_popup(popup, progress, self.open))
             .into_any_element()
     }
 }
