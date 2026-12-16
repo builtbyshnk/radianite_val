@@ -98,14 +98,14 @@ pub fn create(actions: Sender<TrayAction>, image: image::RgbaImage) -> Result<Tr
         .build()
         .map_err(|err| err.to_string())?;
     let menu_actions = actions.clone();
-    MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+    MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |event: MenuEvent| {
         let action = match event.id.as_ref() {
             "show" => TrayAction::Show,
             "quit" => TrayAction::Quit,
             _ => return,
         };
         let _ = menu_actions.try_send(action);
-    }));
+    })));
     TrayIconEvent::set_event_handler(Some(move |event| {
         if matches!(
             event,
