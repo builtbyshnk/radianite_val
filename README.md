@@ -12,7 +12,7 @@ Radianite is a lightweight VALORANT companion app for streamers and players who 
 - 🔒 **Private by design** - Uses your local Riot session; no Riot password is ever requested.
 - 🛠️ **Simple setup** - Launch the app, copy the overlay URL, and stream within minutes.
 - 🔄 **Live status updates** - Overlay and Discord presence stay current while you keep playing.
-- 🖥️ **Focused desktop experience** - Manage all settings and integrations from one clean desktop application.
+- 🖥️ **Focused experience** - Manage all settings and integrations from one clean desktop application.
 - 🌐 **No cloud dependency** - Everything runs locally with no subscriptions or extra services needed.
 
 ## Product Demo
