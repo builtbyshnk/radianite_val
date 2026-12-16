@@ -1,5 +1,36 @@
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) mod window;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+pub fn parse_streamkit_url(input: &str) -> Option<reqwest::Url> {
+    let input = input.trim();
+    if input.len() > 2048 {
+        return None;
+    }
+    let mut url = reqwest::Url::parse(input).ok()?;
+    if url.scheme() != "https"
+        || url.host_str() != Some("streamkit.discord.com")
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return None;
+    }
+    let segments: Vec<_> = url.path_segments()?.collect();
+    let ["overlay", "voice", guild, channel] = segments.as_slice() else {
+        return None;
+    };
+    if ![guild, channel]
+        .into_iter()
+        .all(|id| !id.is_empty() && id.len() <= 20 && id.bytes().all(|byte| byte.is_ascii_digit()))
+    {
+        return None;
+    }
+    url.set_fragment(None);
+    Some(url)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -54,6 +85,22 @@ fn valid_agent_id(id: &str) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn accepts_only_official_streamkit_voice_links() {
+        let link = "https://streamkit.discord.com/overlay/voice/123/456";
+        let url = parse_streamkit_url(&format!("  {link}?hide_names=true#preview  ")).unwrap();
+        assert_eq!(url.as_str(), format!("{link}?hide_names=true"));
+        for invalid in [
+            "",
+            "https://discord.gg/channel",
+            "https://streamkit.discord.com.example/overlay/voice/123/456",
+            "https://streamkit.discord.com/overlay/chat/123/456",
+            "https://streamkit.discord.com/overlay/voice/123/channel",
+        ] {
+            assert!(parse_streamkit_url(invalid).is_none());
+        }
+    }
 
     const AGENT: &str = "add6443a-41bd-e414-f6ad-e58d267f4e95";
 

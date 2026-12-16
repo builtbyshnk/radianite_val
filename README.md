@@ -37,7 +37,9 @@ No Riot developer key, no external VALORANT API key, and no cloud account is req
 
 The desktop app on `main` now uses Rust, GPUI, and GPUI Kit. The native dashboard connects to the Riot monitor, Discord Rich Presence, and the local OBS overlay server. On systems with a tray, low-resource mode closes the dashboard window while these services keep running. Use the tray icon or launch Radianite again to reopen the dashboard.
 
-The [Tauri v1.5.0 backup](https://github.com/builtbyshnk/radianite_val/tree/backup/tauri-v1.5.0) has the previous installer and StreamKit implementation sources. The native port can open the official StreamKit setup in your browser. The on-screen voice overlay still needs a source of speaking events. Discord restricts its documented voice-event scope to [approved partners](https://docs.discord.com/developers/topics/oauth2#shared-resources-oauth2-scopes). The native update card checks GitHub releases and opens the releases page. Signing and installation are pending.
+Open Discord Desktop and join a server voice channel. Use **Choose voice channel** to open StreamKit in your browser, then copy the generated voice widget URL. In Radianite, click **Paste link**, then **Show on screen**. Use windowed or borderless fullscreen. The overlay displays the official Discord widget with Discord avatars.
+
+The window uses WebView2 on Windows and GTK/WebKitGTK 4.1 on Linux. On Linux, the compositor controls window positioning and stacking, which can limit the overlay on Wayland.
 
 ### Build and run
 

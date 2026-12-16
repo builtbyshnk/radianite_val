@@ -1,4 +1,4 @@
-use gpui_kit::{ObjectFit, SharedString};
+use gpui_kit::{canvas, point, size, Asset, ObjectFit, PathBuilder, RenderImage, SharedString};
 
 use super::*;
 use crate::{
@@ -22,7 +22,6 @@ impl Dashboard {
             .bg(rgb(CARD))
             .overflow_hidden();
         let art = self.presentation.as_ref();
-        let map_art = art.and_then(|art| local_art(art.map_splash_url.as_deref()));
         let rank_art = art.and_then(|art| local_art(art.rank_icon_url.as_deref()));
         let agent_art = art.and_then(|art| local_art(art.agent_portrait_url.as_deref()));
         if snapshot.is_some_and(|snapshot| {
@@ -31,118 +30,35 @@ impl Dashboard {
                 MatchPhase::Pregame | MatchPhase::Ingame | MatchPhase::Range
             )
         }) {
-            let map_size = (720. / facts.map.chars().count().max(1) as f32).clamp(34., 124.);
+            let map_path = art
+                .and_then(|art| art.map_splash_url.as_deref())
+                .filter(|path| !path.starts_with("https://"))
+                .map(PathBuf::from);
             return panel.child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_h(px(310.))
-                    .overflow_hidden()
-                    .bg(rgb(0x262321))
-                    .text_color(rgb(0xf5ecd9))
-                    .children(map_art.map(|image| {
-                        image
-                            .absolute()
-                            .inset_0()
-                            .size_full()
-                            .object_fit(ObjectFit::Cover)
-                    }))
-                    .child(div().absolute().inset_0().bg(rgba(0x12100d52)))
-                    .child(
-                        div()
-                            .absolute()
-                            .top_2()
-                            .left_0()
-                            .right_0()
-                            .text_center()
-                            .text_size(px(map_size))
-                            .line_height(px(map_size))
-                            .font_weight(FontWeight::EXTRA_BOLD)
-                            .child(facts.map.to_uppercase()),
-                    )
-                    .children(agent_art.map(|image| {
-                        image
-                            .absolute()
-                            .bottom(px(-124.))
-                            .left(px(-224.))
-                            .h(gpui_kit::relative(1.92))
-                            .w(gpui_kit::relative(1.32))
-                            .object_fit(ObjectFit::Contain)
-                    }))
-                    .child(
-                        div()
-                            .absolute()
-                            .right_0()
-                            .top_3()
-                            .bg(rgb(PRIMARY))
-                            .px_3()
-                            .py_1()
-                            .text_xs()
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(rgb(0xffffff))
-                            .child(text("match.live")),
-                    )
-                    .child(
-                        column()
-                            .absolute()
-                            .bottom_0()
-                            .right_0()
-                            .w(gpui_kit::relative(0.52))
-                            .items_center()
-                            .child(
-                                div()
-                                    .mx_4()
-                                    .mb_2()
-                                    .pb_1()
-                                    .truncate()
-                                    .border_b_1()
-                                    .border_color(rgb(PRIMARY))
-                                    .font_weight(FontWeight::BOLD)
-                                    .child(
-                                        format!("{} × {}", facts.player, facts.agent)
-                                            .to_uppercase(),
-                                    ),
-                            )
-                            .child(
-                                column()
-                                    .items_center()
-                                    .w_full()
-                                    .px_3()
-                                    .py_3()
-                                    .gap_2()
-                                    .bg(rgb(0xf5ecd9))
-                                    .text_color(rgb(0x252321))
-                                    .child(
-                                        div()
-                                            .font_weight(FontWeight::EXTRA_BOLD)
-                                            .text_size(px(54.))
-                                            .line_height(px(58.))
-                                            .child(facts.score),
-                                    )
-                                    .child(
-                                        row()
-                                            .gap_2()
-                                            .text_xs()
-                                            .font_weight(FontWeight::BOLD)
-                                            .children(rank_art.map(|image| image.size(px(18.))))
-                                            .child(facts.rank)
-                                            .child(format!("{} RR", facts.rr))
-                                            .child(facts.region),
-                                    ),
-                            ),
-                    )
-                    .child(
-                        row()
-                            .absolute()
-                            .bottom_3()
-                            .left_3()
-                            .w(gpui_kit::relative(0.45))
-                            .gap_2()
-                            .text_xs()
-                            .child(facts.queue)
-                            .child(facts.party)
-                            .child(facts.phase),
-                    ),
+                canvas(
+                    move |bounds, window, cx| {
+                        let map_art = map_path
+                            .as_ref()
+                            .and_then(|path| window.use_asset::<CoverMap>(path, cx))
+                            .flatten()
+                            .map(img);
+                        let mut cover =
+                            live_cover(facts, map_art, agent_art, rank_art, bounds.size)
+                                .into_any_element();
+                        cover.prepaint_as_root(
+                            bounds.origin,
+                            size(bounds.size.width.into(), bounds.size.height.into()),
+                            window,
+                            cx,
+                        );
+                        cover
+                    },
+                    |_, mut cover, window, cx| cover.paint(window, cx),
+                )
+                .w_full()
+                .flex_grow(1.)
+                .aspect_ratio(16. / 9.)
+                .overflow_hidden(),
             );
         }
 
@@ -188,6 +104,293 @@ impl Dashboard {
                 ],
                 cx,
             ))
+    }
+}
+
+fn live_cover(
+    facts: MatchFacts,
+    map_art: Option<gpui_kit::Img>,
+    agent_art: Option<gpui_kit::Img>,
+    rank_art: Option<gpui_kit::Img>,
+    bounds: gpui_kit::Size<gpui_kit::Pixels>,
+) -> Div {
+    const PAPER: u32 = 0xf5ecd9;
+    const INK: u32 = 0x252321;
+    const CORNER_RADIUS: f32 = 7.;
+    const DISPLAY_FONT: &str = "Lexend ExtraBold";
+    let unit = bounds.width / 100.;
+    // Keep the portrait anchored on the left when the sidebar stretches a narrow card.
+    let portrait_height = bounds.width * (9. / 16.);
+    let narrow = bounds.width <= px(480.);
+    let map = facts.map.to_uppercase();
+    let wide_map = facts
+        .map
+        .chars()
+        .any(|ch| !(' '..='\u{024f}').contains(&ch));
+    let map_size = unit
+        * ((if wide_map { 84. } else { 123. }) / facts.map.chars().count().max(1) as f32)
+            .min(if narrow { 19. } else { 24. });
+    let byline_size = unit
+        * (58. / (facts.player.chars().count() + facts.agent.chars().count() + 3) as f32).min(4.8);
+    let score_size =
+        unit * (50. / facts.score.chars().filter(|ch| *ch != ' ').count().max(1) as f32).min(12.);
+    let badge_size = (unit * 1.7).clamp(px(9.), px(14.));
+    let facts_size = (unit * 1.3).clamp(px(9.), px(12.));
+    let context_size = (unit * 1.35).clamp(px(9.), px(11.));
+    let icon_size = unit * 2.3;
+    let rank_icon = rank_art
+        .map(|image| image.size(icon_size).flex_shrink_0().into_any_element())
+        .unwrap_or_else(|| icon(IconName::Medal).size(icon_size).into_any_element());
+
+    div()
+        .relative()
+        .w(bounds.width)
+        .h(bounds.height)
+        .overflow_hidden()
+        .bg(rgb(0x262321))
+        .text_color(rgb(PAPER))
+        .children(map_art.map(|image| {
+            image
+                .absolute()
+                .inset_0()
+                .size_full()
+                .rounded(px(CORNER_RADIUS))
+                .object_fit(ObjectFit::Cover)
+        }))
+        .child(
+            div()
+                .absolute()
+                .top(bounds.height * 0.025)
+                .left(unit * 3.5)
+                .right(unit * 3.5)
+                .text_center()
+                .whitespace_nowrap()
+                .font_family(DISPLAY_FONT)
+                .font_weight(FontWeight::EXTRA_BOLD)
+                .text_size(map_size)
+                .line_height(map_size * 0.9)
+                .child(map),
+        )
+        .children(agent_art.map(|image| {
+            image
+                .absolute()
+                .top(portrait_height * -0.21)
+                .left(unit * -46.)
+                .h(portrait_height * 2.4)
+        }))
+        .child(
+            row()
+                .absolute()
+                .right_0()
+                .top(bounds.height * 0.023)
+                .max_w(unit * 48.)
+                .gap(unit * 0.8)
+                .px(unit * 1.8)
+                .py(unit * 0.6)
+                .bg(rgb(PRIMARY))
+                .text_size(badge_size)
+                .line_height(badge_size * 1.3)
+                .font_family(DISPLAY_FONT)
+                .font_weight(FontWeight::EXTRA_BOLD)
+                .text_color(rgb(0xffffff))
+                .child(
+                    div()
+                        .size(badge_size * 0.7)
+                        .rounded_full()
+                        .bg(rgb(0xffffff)),
+                )
+                .child(text("match.live")),
+        )
+        .child(
+            column()
+                .absolute()
+                .bottom_0()
+                .right_0()
+                .w(unit * if narrow { 54. } else { 50. })
+                .font_family(DISPLAY_FONT)
+                .font_weight(FontWeight::EXTRA_BOLD)
+                .child(
+                    row()
+                        .mx(unit * 3.)
+                        .mb(unit * 1.8)
+                        .pb(unit * 1.2)
+                        .justify_center()
+                        .gap(unit * 1.4)
+                        .border_b(px(2.))
+                        .border_color(rgb(PRIMARY))
+                        .text_size(byline_size)
+                        .line_height(byline_size * 1.3)
+                        .child(
+                            div()
+                                .min_w_0()
+                                .truncate()
+                                .child(facts.player.to_uppercase()),
+                        )
+                        .child(
+                            div()
+                                .flex_shrink_0()
+                                .text_size(byline_size * 0.85)
+                                .text_color(rgb(PRIMARY))
+                                .child("×"),
+                        )
+                        .child(div().min_w_0().truncate().child(facts.agent.to_uppercase())),
+                )
+                .child(
+                    column()
+                        .relative()
+                        .pt(unit * 0.6)
+                        .pb(unit)
+                        .px(unit * 3.)
+                        .text_color(rgb(INK))
+                        .child(
+                            canvas(
+                                |_, _, _| (),
+                                |bounds, _, window, _| {
+                                    let mut shape = PathBuilder::fill();
+                                    shape.move_to(
+                                        bounds.origin + point(bounds.size.width * 0.15, px(0.)),
+                                    );
+                                    shape.line_to(bounds.top_right());
+                                    let corner = bounds.bottom_right();
+                                    shape.line_to(corner - point(px(0.), px(CORNER_RADIUS)));
+                                    shape.curve_to(
+                                        corner - point(px(CORNER_RADIUS), px(0.)),
+                                        corner,
+                                    );
+                                    shape.line_to(bounds.bottom_left());
+                                    shape.close();
+                                    if let Ok(path) = shape.build() {
+                                        window.paint_path(path, rgb(PAPER));
+                                    }
+                                },
+                            )
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .right_0()
+                            .left(unit * -6.),
+                        )
+                        .child(
+                            row()
+                                .h(unit * 10.)
+                                .justify_center()
+                                .whitespace_nowrap()
+                                .text_size(score_size)
+                                .line_height(score_size * 1.15)
+                                .child(facts.score),
+                        )
+                        .child(
+                            row()
+                                .mt(unit * 0.8)
+                                .pt(unit * 0.8)
+                                .border_t_1()
+                                .border_color(rgba(0x252321a6))
+                                .justify_center()
+                                .gap(unit)
+                                .when(narrow, |facts| facts.flex_wrap())
+                                .text_size(facts_size)
+                                .line_height(facts_size * 1.4)
+                                .child(
+                                    row()
+                                        .min_w_0()
+                                        .gap(unit * 0.6)
+                                        .child(rank_icon)
+                                        .child(div().truncate().child(facts.rank.to_uppercase())),
+                                )
+                                .child(
+                                    div()
+                                        .pl(unit)
+                                        .border_l_1()
+                                        .border_color(rgba(0x25232173))
+                                        .whitespace_nowrap()
+                                        .child(format!("{} RR", facts.rr)),
+                                )
+                                .child(
+                                    row()
+                                        .justify_center()
+                                        .when(narrow, |region| region.w_full())
+                                        .when(!narrow, |region| {
+                                            region
+                                                .pl(unit)
+                                                .border_l_1()
+                                                .border_color(rgba(0x25232173))
+                                        })
+                                        .min_w_0()
+                                        .gap(unit * 0.6)
+                                        .child(
+                                            icon(IconName::Globe).size(icon_size).flex_shrink_0(),
+                                        )
+                                        .child(div().truncate().child(facts.region.to_uppercase())),
+                                ),
+                        ),
+                ),
+        )
+        .child(
+            row()
+                .absolute()
+                .bottom(unit * 1.6)
+                .left(unit * 2.5)
+                .max_w(unit * 39.)
+                .flex_wrap()
+                .gap_x(unit)
+                .gap_y(unit * 0.2)
+                .text_size(context_size)
+                .line_height(context_size * 1.5)
+                .child(div().min_w_0().truncate().child(facts.queue))
+                .child(
+                    div()
+                        .pl(unit)
+                        .border_l_1()
+                        .border_color(rgba(0xf5ecd973))
+                        .whitespace_nowrap()
+                        .child(format!("{} {}", text("match.party"), facts.party)),
+                )
+                .child(
+                    div()
+                        .when(narrow, |phase| phase.w_full())
+                        .when(!narrow, |phase| {
+                            phase.pl(unit).border_l_1().border_color(rgba(0xf5ecd973))
+                        })
+                        .child(facts.phase),
+                ),
+        )
+}
+
+pub(super) struct CoverMap;
+
+impl Asset for CoverMap {
+    type Source = PathBuf;
+    type Output = Option<Arc<RenderImage>>;
+
+    #[allow(
+        clippy::manual_async_fn,
+        reason = "App must stay out of the Send future"
+    )]
+    fn load(
+        path: PathBuf,
+        _: &mut App,
+    ) -> impl std::future::Future<Output = Self::Output> + Send + 'static {
+        async move {
+            let mut image = image::ImageReader::open(path)
+                .ok()?
+                .with_guessed_format()
+                .ok()?
+                .decode()
+                .ok()?
+                .into_rgba8();
+            for pixel in image.pixels_mut() {
+                let [r, g, b, a] = pixel.0;
+                let (r, g, b) = (f32::from(r), f32::from(g), f32::from(b));
+                // The Tauri cover used sepia(0.25) saturate(0.9) brightness(1.05).
+                let r_sepia = (0.84825 * r + 0.19225 * g + 0.04725 * b).min(255.);
+                let g_sepia = (0.08725 * r + 0.9215 * g + 0.042 * b).min(255.);
+                let b_sepia = (0.068 * r + 0.1335 * g + 0.78275 * b).min(255.);
+                let luma = 0.213 * r_sepia + 0.715 * g_sepia + 0.072 * b_sepia;
+                let adjust = |channel: f32| ((0.9 * channel + 0.1 * luma) * 1.05_f32).round() as u8;
+                pixel.0 = [adjust(b_sepia), adjust(g_sepia), adjust(r_sepia), a];
+            }
+            Some(Arc::new(RenderImage::new([image::Frame::new(image)])))
+        }
     }
 }
 

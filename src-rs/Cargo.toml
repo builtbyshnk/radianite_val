@@ -24,8 +24,13 @@ semver = "1"
 tempfile = "3"
 image = { version = "0.25", default-features = false, features = ["png"] }
 
+[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+tao = "0.35.3"
+wry = { version = "0.55.1", default-features = false, features = ["os-webview"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
+gtk = "0.18.2"
 gpui_platform = { version = "0.3", features = ["wayland"] }
 
 [target.'cfg(windows)'.dependencies]

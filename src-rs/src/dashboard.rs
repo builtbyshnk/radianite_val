@@ -1,3 +1,4 @@
+mod discord_preview;
 mod match_view;
 pub(crate) mod preferences;
 
@@ -7,7 +8,7 @@ use gpui_kit::{
     assets::IconName,
     component::{
         button::{Button, ButtonVariants as _},
-        ActiveTheme as _, Disableable as _, Icon, Sizable as _, WindowExt as _,
+        ActiveTheme as _, Disableable as _, Icon, Sizable as _,
     },
     div, img,
     prelude::*,
@@ -35,6 +36,7 @@ const SUCCESS: u32 = 0x54c87d;
 
 pub struct Dashboard {
     snapshot: Option<AppSnapshot>,
+    settings_dialog: gpui_kit::Entity<preferences::SettingsDialog>,
     mark: Arc<Image>,
     title_mark: Arc<Image>,
     presentation: Option<ValorantPresentation>,
@@ -47,6 +49,7 @@ pub struct Dashboard {
     checking: bool,
     monitor_busy: bool,
     copied: bool,
+    voice_error: Option<SharedString>,
     error: Option<SharedString>,
     _updates: Task<()>,
 }
@@ -60,7 +63,11 @@ struct ArtworkKey {
 }
 
 impl Dashboard {
-    pub fn new(error: Option<String>, _: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(
+        error: Option<String>,
+        settings_dialog: gpui_kit::Entity<preferences::SettingsDialog>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let desktop = cx.global::<Desktop>();
         let runtime = desktop.runtime.clone();
         let state = desktop.state.clone();
@@ -75,6 +82,7 @@ impl Dashboard {
             let Ok(snapshot) = snapshot else { break };
             if view
                 .update(cx, |view, cx| {
+                    view.release_discord_artwork(snapshot.rpc_status.preview.as_ref(), cx);
                     view.snapshot = Some(snapshot);
                     view.refresh_artwork(cx);
                     cx.notify();
@@ -90,6 +98,7 @@ impl Dashboard {
         let auto_check = desktop.settings.automatic_update_checks;
         let mut dashboard = Self {
             snapshot: None,
+            settings_dialog,
             mark: Arc::new(Image::from_bytes(
                 ImageFormat::Png,
                 include_bytes!("../icons/128x128.png").to_vec(),
@@ -108,6 +117,7 @@ impl Dashboard {
             checking: false,
             monitor_busy: false,
             copied: false,
+            voice_error: None,
             error: error.map(Into::into),
             _updates: task,
         };
@@ -116,6 +126,7 @@ impl Dashboard {
                 request.abort();
             }
             dashboard.release_artwork(cx);
+            dashboard.release_discord_artwork(None, cx);
             gpui_kit::ImageSource::from(dashboard.mark.clone()).remove_asset(cx);
             gpui_kit::ImageSource::from(dashboard.title_mark.clone()).remove_asset(cx);
         })
@@ -173,17 +184,32 @@ impl Dashboard {
 
     fn release_artwork(&mut self, cx: &mut App) {
         if let Some(art) = self.presentation.take() {
-            for path in [
-                art.agent_portrait_url,
-                art.map_splash_url,
-                art.rank_icon_url,
-            ]
-            .into_iter()
-            .flatten()
+            if let Some(path) = art
+                .map_splash_url
+                .filter(|path| !path.starts_with("https://"))
+            {
+                cx.remove_asset::<match_view::CoverMap>(&PathBuf::from(path));
+            }
+            for path in [art.agent_portrait_url, art.rank_icon_url]
+                .into_iter()
+                .flatten()
             {
                 if !path.starts_with("https://") {
                     gpui_kit::ImageSource::from(PathBuf::from(path)).remove_asset(cx);
                 }
+            }
+        }
+    }
+
+    fn release_discord_artwork(&self, next: Option<&crate::riot::state::RpcPreview>, cx: &mut App) {
+        let current = self
+            .snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.rpc_status.preview.as_ref());
+        let next_urls = discord_preview::artwork_urls(next);
+        for url in discord_preview::artwork_urls(current).into_iter().flatten() {
+            if !next_urls.contains(&Some(url)) {
+                cx.remove_asset::<discord_preview::PreviewArtwork>(url);
             }
         }
     }
@@ -330,7 +356,14 @@ impl Dashboard {
                             IconName::Settings,
                             text("titleBar.openSettings"),
                         )
-                        .on_click(cx.listener(|_, _, window, cx| preferences::open(window, cx))),
+                        .on_click(cx.listener(
+                            |dashboard, _, window, cx| {
+                                let view = cx.weak_entity();
+                                dashboard.settings_dialog.update(cx, |settings, cx| {
+                                    settings.open(view, window, cx);
+                                });
+                            },
+                        )),
                     )
                     .child(
                         Button::new("refresh")
@@ -606,7 +639,7 @@ impl Dashboard {
             )
     }
 
-    fn discord(&self, cx: &mut Context<Self>) -> Div {
+    fn discord(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let status = self.snapshot.as_ref().map(|snapshot| &snapshot.rpc_status);
         let enabled = status.is_some_and(|status| status.enabled);
         let connected = status.is_some_and(|status| status.connected);
@@ -665,57 +698,175 @@ impl Dashboard {
                             "discord.notConfigured"
                         }))
                 },
-                |preview| {
-                    column()
-                        .gap_2()
-                        .p(px(11.25))
-                        .rounded(px(8.))
-                        .bg(rgb(0x232428))
-                        .child(
-                            note(text("discord.playing").to_uppercase())
-                                .text_size(px(9.75))
-                                .font_weight(FontWeight::BOLD),
-                        )
-                        .child(
-                            row()
-                                .gap_3()
-                                .child(img(self.mark.clone()).size(px(52.5)).rounded(px(8.)))
-                                .child(
-                                    column()
-                                        .min_w_0()
-                                        .text_xs()
-                                        .line_height(px(16.))
-                                        .child(
-                                            div()
-                                                .font_weight(FontWeight::SEMIBOLD)
-                                                .text_sm()
-                                                .truncate()
-                                                .child(preview.name.clone()),
-                                        )
-                                        .child(note(preview.details.clone()).truncate())
-                                        .child(note(preview.state.clone()).truncate()),
-                                ),
-                        )
-                },
+                |preview| discord_preview::card(preview, &self.mark, window, cx),
             ))
     }
 
-    fn voice(&self) -> Div {
-        panel_shell().flex_1()
+    fn paste_streamkit_link(&mut self, cx: &mut Context<Self>) {
+        let url = cx
+            .read_from_clipboard()
+            .and_then(|item| item.text())
+            .and_then(|text| crate::voice_overlay::parse_streamkit_url(&text));
+        self.voice_error = match url {
+            Some(url) => {
+                let desktop = cx.global_mut::<Desktop>();
+                let mut settings = desktop.settings.clone();
+                settings.stream_kit_url = Some(url.into());
+                match settings.save(&desktop.settings_path) {
+                    Ok(()) => {
+                        desktop.settings = settings;
+                        None
+                    }
+                    Err(error) => {
+                        Some(format!("Could not save the StreamKit link: {error}").into())
+                    }
+                }
+            }
+            None => {
+                Some("Copy an official Discord StreamKit voice widget link, then try again.".into())
+            }
+        };
+        cx.notify();
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    fn toggle_voice_window(&mut self, cx: &mut Context<Self>) {
+        let desktop = cx.global_mut::<Desktop>();
+        let visible = !desktop.voice_window.visible;
+        let url = if visible {
+            let Some(url) = desktop
+                .settings
+                .stream_kit_url
+                .as_deref()
+                .and_then(crate::voice_overlay::parse_streamkit_url)
+            else {
+                self.voice_error = Some("Paste a valid StreamKit voice widget link first.".into());
+                cx.notify();
+                return;
+            };
+            Some(url)
+        } else {
+            None
+        };
+        let reply = match desktop.voice_window.set(url) {
+            Ok(reply) => reply,
+            Err(error) => {
+                self.voice_error =
+                    Some(format!("Could not open the voice overlay: {error}").into());
+                cx.notify();
+                return;
+            }
+        };
+        self.voice_error = None;
+        cx.notify();
+        cx.spawn(async move |view, cx| {
+            let result = reply.await.unwrap_or_else(|error| Err(error.to_string()));
+            cx.update(|cx| {
+                let window = &mut cx.global_mut::<Desktop>().voice_window;
+                window.busy = false;
+                if result.is_ok() {
+                    window.visible = visible;
+                }
+                let _ = view.update(cx, |view, cx| {
+                    view.voice_error = result
+                        .err()
+                        .map(|error| format!("Could not open the voice overlay: {error}").into());
+                    cx.notify();
+                });
+                cx.refresh_windows();
+            });
+        })
+        .detach();
+    }
+
+    fn voice(&self, cx: &mut Context<Self>) -> Div {
+        let linked = cx.global::<Desktop>().settings.stream_kit_url.is_some();
+        #[cfg(any(windows, target_os = "linux"))]
+        let (visible, busy) = {
+            let window = &cx.global::<Desktop>().voice_window;
+            (window.visible, window.busy)
+        };
+        #[cfg(not(any(windows, target_os = "linux")))]
+        let visible = false;
+        #[cfg(any(windows, target_os = "linux"))]
+        let toggle = (linked || visible).then(|| {
+            action_button("streamkit-toggle")
+                .secondary()
+                .label(text(if visible {
+                    "voice.hideOnScreen"
+                } else {
+                    "voice.showOnScreen"
+                }))
+                .disabled(busy)
+                .on_click(cx.listener(|view, _, _, cx| view.toggle_voice_window(cx)))
+        });
+        #[cfg(not(any(windows, target_os = "linux")))]
+        let toggle: Option<Button> = None;
+        panel_shell()
+            .flex_1()
             .child(panel_header("voice.streamKitTitle", discord_icon()))
-            .child(row().flex_1().min_h(px(120.)).gap(px(11.25)).p(px(11.25))
-                .rounded(px(6.)).bg(rgb(0x141416))
-                .child(row().size(px(33.75)).flex_shrink_0().justify_center()
-                    .rounded(px(6.)).bg(rgb(0x1c1c1f)).child(discord_icon()))
-                .child(column().min_w_0().gap(px(2.)).text_xs()
-                    .child(div().font_weight(FontWeight::MEDIUM).child(text("voice.streamKitEmpty")))
-                    .child(note("Open StreamKit to configure a voice channel. On-screen voice rendering is pending.")
-                        .line_height(px(18.)))))
-            .child(row().gap_2()
-                .child(action_button("streamkit").secondary().label(text("voice.streamKitOpen"))
-                    .on_click(|_, _, cx| cx.open_url("https://streamkit.discord.com/overlay")))
-                .child(action_button("streamkit-paste").ghost().disabled(true)
-                    .label(text("voice.streamKitChangeLink"))))
+            .child(
+                row()
+                    .flex_1()
+                    .min_h(px(120.))
+                    .gap(px(11.25))
+                    .p(px(11.25))
+                    .rounded(px(6.))
+                    .bg(rgb(0x141416))
+                    .child(
+                        row()
+                            .size(px(33.75))
+                            .flex_shrink_0()
+                            .justify_center()
+                            .rounded(px(6.))
+                            .bg(rgb(0x1c1c1f))
+                            .child(discord_icon()),
+                    )
+                    .child(
+                        column()
+                            .min_w_0()
+                            .gap(px(2.))
+                            .text_xs()
+                            .child(div().font_weight(FontWeight::MEDIUM).child(if visible {
+                                text("voice.streamKitVisible")
+                            } else if linked {
+                                text("voice.streamKitReady")
+                            } else {
+                                text("voice.streamKitEmpty")
+                            }))
+                            .child(
+                                note(if visible {
+                                    text("voice.streamKitWaiting")
+                                } else if linked {
+                                    text("voice.streamKitHiddenHint")
+                                } else {
+                                    text("voice.streamKitInstructions")
+                                })
+                                .line_height(px(18.)),
+                            ),
+                    ),
+            )
+            .child(
+                row()
+                    .gap_2()
+                    .flex_wrap()
+                    .children(toggle)
+                    .child(
+                        action_button("streamkit")
+                            .secondary()
+                            .label(text("voice.streamKitOpen"))
+                            .on_click(|_, _, cx| {
+                                cx.open_url("https://streamkit.discord.com/overlay")
+                            }),
+                    )
+                    .child(
+                        action_button("streamkit-paste")
+                            .ghost()
+                            .label(text("voice.streamKitChangeLink"))
+                            .on_click(cx.listener(|view, _, _, cx| view.paste_streamkit_link(cx))),
+                    ),
+            )
+            .children(self.voice_error.clone().map(note))
     }
 
     fn updates(&self, cx: &mut Context<Self>) -> Div {
@@ -863,14 +1014,37 @@ impl Dashboard {
     }
 }
 
+pub(crate) struct DashboardSurface(
+    pub gpui_kit::Entity<Dashboard>,
+    pub gpui_kit::Entity<preferences::SettingsDialog>,
+);
+
+impl Render for DashboardSurface {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let scale = interface_scale(cx);
+        window.set_rem_size(px(scale));
+        div()
+            .size_full()
+            .child(
+                self.0
+                    .clone()
+                    .cached(gpui_kit::StyleRefinement::default().size_full()),
+            )
+            .child(self.1.clone())
+    }
+}
+
+fn interface_scale(cx: &App) -> f32 {
+    match cx.global::<Desktop>().settings.interface_scale.as_str() {
+        "compact" => 14.,
+        "comfortable" => 16.,
+        _ => 15.,
+    }
+}
+
 impl Render for Dashboard {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let scale = match cx.global::<Desktop>().settings.interface_scale.as_str() {
-            "compact" => 14.,
-            "comfortable" => 16.,
-            _ => 15.,
-        };
-        window.set_rem_size(px(scale));
+        let scale = interface_scale(cx);
         column()
             .size_full()
             .bg(rgb(BACKGROUND))
@@ -911,8 +1085,8 @@ impl Render for Dashboard {
                                 div()
                                     .flex()
                                     .gap_3()
-                                    .child(self.discord(cx))
-                                    .child(self.voice())
+                                    .child(self.discord(window, cx))
+                                    .child(self.voice(cx))
                                     .child(self.updates(cx)),
                             ),
                     ),

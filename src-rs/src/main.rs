@@ -22,7 +22,7 @@ rust_i18n::i18n!("locales", fallback = "en-US");
 use std::{borrow::Cow, path::PathBuf, sync::Arc, time::Instant};
 
 use app_state::AppState;
-use dashboard::Dashboard;
+use dashboard::{Dashboard, DashboardSurface};
 use gpui_kit::{
     px, size, AnyWindowHandle, App, AppContext as _, Bounds, Global, QuitMode, TitlebarOptions,
     WindowBounds, WindowDecorations, WindowOptions,
@@ -34,6 +34,8 @@ pub(crate) const ICON: &[u8] = include_bytes!("../icons/64x64.png");
 pub(crate) const VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
 
 struct Desktop {
+    #[cfg(any(windows, target_os = "linux"))]
+    voice_window: voice_overlay::window::VoiceWindow,
     runtime: tokio::runtime::Handle,
     state: AppState,
     settings: Settings,
@@ -138,6 +140,8 @@ fn main() {
             };
             let open_at_start = !background || tray.is_none();
             let desktop = Desktop {
+                #[cfg(any(windows, target_os = "linux"))]
+                voice_window: Default::default(),
                 runtime: handle,
                 state,
                 settings,
@@ -229,7 +233,9 @@ fn show_dashboard(error: Option<String>, cx: &mut App) {
             window_state::remember(window, cx);
             true
         });
-        cx.new(|cx| Dashboard::new(error, window, cx))
+        let settings = cx.new(dashboard::preferences::SettingsDialog::new);
+        let dashboard = cx.new(|cx| Dashboard::new(error, settings.clone(), cx));
+        cx.new(|_| DashboardSurface(dashboard, settings))
     });
     cx.spawn(async move |cx| {
         let result = open.await;
@@ -322,6 +328,7 @@ fn configure_theme(cx: &mut App) {
     use gpui_kit::{rgb, rgba};
     let fonts = vec![
         Cow::Borrowed(include_bytes!("../fonts/Lexend-Latin.ttf").as_slice()),
+        Cow::Borrowed(include_bytes!("../fonts/Lexend-Latin-ExtraBold.ttf").as_slice()),
         Cow::Borrowed(include_bytes!("../fonts/SourceCodePro-Latin-Semibold.ttf").as_slice()),
     ];
     let fonts_loaded = cx.text_system().add_fonts(fonts).is_ok();

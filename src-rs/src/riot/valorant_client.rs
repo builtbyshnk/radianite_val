@@ -391,6 +391,10 @@ impl ValorantContentCache {
         presentation
     }
 
+    pub(crate) async fn cache_public_image(&self, url: &str) -> Option<String> {
+        self.cache_asset(self.public_cache.get()?, Some(url)).await
+    }
+
     async fn cache_asset(&self, context: &PublicCacheContext, url: Option<&str>) -> Option<String> {
         let url = url?;
         let extension = asset_extension(url)?;

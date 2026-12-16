@@ -37,6 +37,7 @@ pub struct Settings {
     pub rpc_hide_elapsed: bool,
     pub overlay_theme: String,
     pub overlay_hide_details: bool,
+    pub stream_kit_url: Option<String>,
     pub ui_locale: String,
     pub rpc_locale: String,
 }
@@ -56,6 +57,7 @@ impl Default for Settings {
             rpc_hide_elapsed: false,
             overlay_theme: "nightfall".into(),
             overlay_hide_details: false,
+            stream_kit_url: None,
             ui_locale: SYSTEM_LOCALE.into(),
             rpc_locale: "en-US".into(),
         }
