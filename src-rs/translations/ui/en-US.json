@@ -190,6 +190,8 @@
     "noReleaseNotes": "No release notes were published for this version.",
     "viewOnGitHub": "View on GitHub",
     "signed": "Updates are cryptographically signed and verified.",
+    "installUnsupported": "In-app installation is available on Windows x64.",
+    "verifying": "Verifying the update signature…",
     "availableShort": "v{{version}} available",
     "state": {
       "idle": "Not checked yet",

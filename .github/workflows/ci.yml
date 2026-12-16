@@ -8,8 +8,10 @@ on:
 
 jobs:
   rust:
-    name: Rust
+    name: Rust and Windows NSIS smoke
     runs-on: blacksmith-4vcpu-windows-2025
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "0"
 
     steps:
       - name: Checkout
@@ -32,6 +34,28 @@ jobs:
           cargo clippy --locked -- -D warnings
           cargo test --locked
 
-      - name: Build the native executable
+      - name: Build the debug executable
         working-directory: src-rs
         run: cargo build --locked
+
+      - name: Build the debug NSIS installer
+        id: installer
+        shell: pwsh
+        run: ./src-rs/windows/build-installer.ps1 -BuildProfile debug
+
+      - name: Smoke-test the debug installer
+        shell: pwsh
+        env:
+          SETUP: ${{ steps.installer.outputs.setup }}
+          EXE: ${{ steps.installer.outputs.exe }}
+        run: ./src-rs/windows/smoke-installer.ps1 -Setup $env:SETUP -Executable $env:EXE
+
+      - name: Upload debug Windows artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: radianite-windows-debug
+          if-no-files-found: error
+          retention-days: 7
+          path: |
+            ${{ steps.installer.outputs.exe }}
+            ${{ steps.installer.outputs.setup }}

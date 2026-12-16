@@ -584,32 +584,7 @@ fn page_content(page: Page, view: &WeakEntity<Dashboard>, cx: &mut App) -> Div {
                 |s, v| s.automatic_update_checks = v,
                 view,
             ))
-            .child(note(dashboard.map_or_else(
-                || text("updates.state.idle"),
-                |view| view.update_message.clone(),
-            )))
-            .child(
-                row()
-                    .gap_2()
-                    .child(
-                        Button::new("check-settings")
-                            .small()
-                            .outline()
-                            .label(text("updates.check"))
-                            .disabled(dashboard.is_some_and(|view| view.checking))
-                            .on_click({
-                                let view = view.clone();
-                                move |_, _, cx| {
-                                    let _ = view.update(cx, |view, cx| view.check_updates(cx));
-                                }
-                            }),
-                    )
-                    .child(external(
-                        "releases-settings",
-                        text("updates.viewOnGitHub"),
-                        releases::URL,
-                    )),
-            ),
+            .children(dashboard.map(|dashboard| updates::card(&dashboard.release_notes, cx))),
         Page::Support => column()
             .gap_4()
             .children(
@@ -1092,7 +1067,6 @@ fn update(view: &WeakEntity<Dashboard>, cx: &mut App, edit: impl FnOnce(&mut Set
     }
     let _ = view.update(cx, |view, cx| {
         if locale_changed {
-            view.update_message = text("updates.state.idle");
             view.refresh_artwork(cx);
         }
         cx.notify();

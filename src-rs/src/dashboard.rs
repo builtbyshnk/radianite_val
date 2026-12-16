@@ -2,6 +2,7 @@ mod discord_preview;
 mod match_view;
 pub(crate) mod preferences;
 mod release_notes;
+pub(crate) mod updates;
 
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
@@ -47,10 +48,6 @@ pub struct Dashboard {
     artwork_key: Option<ArtworkKey>,
     artwork_task: Option<Task<()>>,
     artwork_request: Option<tokio::task::AbortHandle>,
-    release: Option<releases::Release>,
-    update_message: SharedString,
-    last_update_check: Option<SharedString>,
-    checking: bool,
     monitor_busy: bool,
     copied: bool,
     voice_error: Option<SharedString>,
@@ -100,7 +97,9 @@ impl Dashboard {
             }
         });
         let auto_check = desktop.settings.automatic_update_checks;
-        let mut dashboard = Self {
+        let updater = desktop.updater.clone();
+        cx.observe(&updater, |_, _, cx| cx.notify()).detach();
+        let dashboard = Self {
             snapshot: None,
             settings_dialog,
             release_notes: cx.new(release_notes::ReleaseNotes::new),
@@ -116,10 +115,6 @@ impl Dashboard {
             artwork_key: None,
             artwork_task: None,
             artwork_request: None,
-            release: None,
-            update_message: text("updates.state.idle"),
-            last_update_check: None,
-            checking: false,
             monitor_busy: false,
             copied: false,
             voice_error: None,
@@ -137,7 +132,7 @@ impl Dashboard {
         })
         .detach();
         if auto_check {
-            dashboard.check_updates(cx);
+            updater.update(cx, updates::Updater::check_on_start);
         }
         dashboard
     }
@@ -238,40 +233,6 @@ impl Dashboard {
             let _ = task.await;
             let _ = view.update(cx, |view, cx| {
                 view.monitor_busy = false;
-                cx.notify();
-            });
-        })
-        .detach();
-        cx.notify();
-    }
-
-    fn check_updates(&mut self, cx: &mut Context<Self>) {
-        if self.checking {
-            return;
-        }
-        self.checking = true;
-        self.update_message = text("updates.state.checking");
-        let task = cx.global::<Desktop>().runtime.spawn(releases::check());
-        cx.spawn(async move |view, cx| {
-            let result = task.await;
-            let _ = view.update(cx, |view, cx| {
-                view.checking = false;
-                view.last_update_check =
-                    Some(chrono::Local::now().format("%H:%M:%S").to_string().into());
-                view.release = match result {
-                    Ok(Ok(release)) => {
-                        view.update_message = text(if release.is_some() {
-                            "updates.state.available"
-                        } else {
-                            "updates.state.current"
-                        });
-                        release
-                    }
-                    _ => {
-                        view.update_message = text("updates.state.error");
-                        None
-                    }
-                };
                 cx.notify();
             });
         })
@@ -891,111 +852,6 @@ impl Dashboard {
             .children(self.voice_error.clone().map(note))
     }
 
-    fn updates(&self, cx: &mut Context<Self>) -> Div {
-        let version = self
-            .release
-            .as_ref()
-            .map(|release| release.tag_name.clone());
-        let item = |name, label, value: SharedString| {
-            row()
-                .justify_between()
-                .gap_2()
-                .min_h(px(30.))
-                .text_sm()
-                .child(
-                    row()
-                        .gap_2()
-                        .child(icon(name).text_color(rgb(MUTED)))
-                        .child(text(label)),
-                )
-                .child(mono(cx).child(value))
-        };
-        panel_shell()
-            .flex_1()
-            .gap(px(7.))
-            .child(panel_header("updates.title", icon(IconName::Rocket)))
-            .child(
-                column()
-                    .child(
-                        item(IconName::Tag, "updates.currentVersion", VERSION.into())
-                            .id("current-release")
-                            .cursor_pointer()
-                            .on_click(cx.listener(|view, _, window, cx| {
-                                view.release_notes
-                                    .update(cx, |notes, cx| notes.open(None, window, cx));
-                            })),
-                    )
-                    .children(version.map(|version| {
-                        item(IconName::Sparkles, "updates.latestVersion", version.into())
-                            .id("latest-release")
-                            .cursor_pointer()
-                            .on_click(cx.listener(|view, _, window, cx| {
-                                if let Some(release) = view.release.clone() {
-                                    view.release_notes.update(cx, |notes, cx| {
-                                        notes.open(Some(release), window, cx)
-                                    });
-                                }
-                            }))
-                    }))
-                    .child(
-                        item(
-                            IconName::Rocket,
-                            "updates.status",
-                            self.update_message.clone(),
-                        )
-                        .border_t_1()
-                        .border_color(rgba(0xffffff15)),
-                    )
-                    .child(
-                        item(
-                            IconName::Clock,
-                            "updates.lastChecked",
-                            self.last_update_check
-                                .clone()
-                                .unwrap_or_else(|| text("updates.never")),
-                        )
-                        .border_t_1()
-                        .border_color(rgba(0xffffff15)),
-                    ),
-            )
-            .child(note(self.update_message.clone()))
-            .children(
-                self.release
-                    .as_ref()
-                    .and_then(|release| release.body.as_deref())
-                    .and_then(|body| body.lines().find(|line| !line.is_empty()))
-                    .map(|summary| note(summary.to_owned()).truncate()),
-            )
-            .child(
-                row()
-                    .gap_2()
-                    .child(icon(IconName::ShieldCheck).text_color(rgb(SUCCESS)))
-                    .child(note("Signed installation is pending for native builds.")),
-            )
-            .child(
-                row()
-                    .gap_2()
-                    .child(
-                        action_button("check-updates")
-                            .outline()
-                            .flex_1()
-                            .icon(icon(IconName::RefreshCw))
-                            .label(text("updates.check"))
-                            .disabled(self.checking)
-                            .loading(self.checking)
-                            .on_click(cx.listener(|view, _, _, cx| view.check_updates(cx))),
-                    )
-                    .child(
-                        action_button("open-releases")
-                            .primary()
-                            .flex_1()
-                            .icon(icon(IconName::Download))
-                            .label(text("updates.install"))
-                            .disabled(true),
-                    ),
-            )
-    }
-
     fn footer(&self, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let elapsed = cx.global::<Desktop>().started.elapsed().as_secs();
         let time = format!(
@@ -1083,6 +939,7 @@ fn interface_scale(cx: &App) -> f32 {
 impl Render for Dashboard {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let scale = interface_scale(cx);
+        let wide = window.viewport_size().width >= px(1024.);
         column()
             .size_full()
             .bg(rgb(BACKGROUND))
@@ -1110,22 +967,31 @@ impl Render for Dashboard {
                                     .map(|error| note(error).text_color(rgb(PRIMARY))),
                             )
                             .child(
-                                div().flex().gap_3().child(self.match_panel(cx)).child(
-                                    column()
-                                        .gap(px(9.5))
-                                        .min_w(px(330.))
-                                        .flex_basis(gpui_kit::relative(0.3825))
-                                        .child(self.diagnostics(window, cx))
-                                        .child(self.obs(cx)),
-                                ),
+                                div()
+                                    .flex()
+                                    .when(!wide, |layout| layout.flex_col())
+                                    .gap_3()
+                                    .child(self.match_panel(cx))
+                                    .child(
+                                        column()
+                                            .gap_3()
+                                            .when(wide, |sidebar| {
+                                                sidebar
+                                                    .min_w(gpui_kit::rems(22.))
+                                                    .flex_basis(gpui_kit::relative(0.3825))
+                                            })
+                                            .child(self.diagnostics(window, cx))
+                                            .child(self.obs(cx)),
+                                    ),
                             )
                             .child(
                                 div()
                                     .flex()
+                                    .when(!wide, |layout| layout.flex_col())
                                     .gap_3()
                                     .child(self.discord(window, cx))
                                     .child(self.voice(cx))
-                                    .child(self.updates(cx)),
+                                    .child(updates::card(&self.release_notes, cx)),
                             ),
                     ),
             )

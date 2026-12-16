@@ -1,12 +1,18 @@
-name: Native Windows build
+name: Native Windows release
 
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
 
 jobs:
   build:
-    name: Build Radianite for Windows
+    name: Build Radianite for Windows x64
     runs-on: windows-latest
+
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout
@@ -24,8 +30,69 @@ jobs:
         working-directory: src-rs
         run: cargo build --release --locked
 
-      - name: Upload the development build
+      - name: Build the per-user NSIS installer
+        id: installer
+        shell: pwsh
+        run: ./src-rs/windows/build-installer.ps1 -BuildProfile release
+
+      - name: Smoke-test the per-user installer
+        shell: pwsh
+        env:
+          SETUP: ${{ steps.installer.outputs.setup }}
+          EXE: ${{ steps.installer.outputs.exe }}
+        run: ./src-rs/windows/smoke-installer.ps1 -Setup $env:SETUP -Executable $env:EXE
+
+      - name: Upload test build
         uses: actions/upload-artifact@v6
         with:
           name: radianite-windows
-          path: src-rs/target/release/radianite.exe
+          path: |
+            ${{ steps.installer.outputs.exe }}
+            ${{ steps.installer.outputs.setup }}
+
+      - name: Sign the installer
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VERSION: ${{ steps.installer.outputs.version }}
+          SETUP: ${{ steps.installer.outputs.setup }}
+        run: |
+          if (!$env:TAURI_SIGNING_PRIVATE_KEY) { throw 'The release signing key is missing' }
+          npx --yes @tauri-apps/cli@2.13.1 signer sign --app-version $env:VERSION $env:SETUP
+          if ($LASTEXITCODE -ne 0) { throw 'Installer signing failed' }
+
+      - name: Verify the signature and create a draft release
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.installer.outputs.version }}
+          SETUP: ${{ steps.installer.outputs.setup }}
+        run: |
+          cargo test --release --locked --manifest-path src-rs/Cargo.toml verifies_release_artifact_with_the_pinned_key -- --ignored
+          if ($LASTEXITCODE -ne 0) { throw 'The packaged update failed verification against the app key' }
+
+          $signaturePath = "$env:SETUP.sig"
+          $asset = Split-Path -Leaf $env:SETUP
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:GITHUB_REF_NAME/$asset"
+          $installer = @{
+            url = $url
+            signature = (Get-Content $signaturePath -Raw).Trim()
+          }
+          $releaseNotes = gh api "repos/$env:GITHUB_REPOSITORY/releases/generate-notes" -f "tag_name=$env:GITHUB_REF_NAME" --jq .body
+          if ($LASTEXITCODE -ne 0) { throw 'Could not generate release notes' }
+          $manifest = Join-Path $env:RUNNER_TEMP 'latest.json'
+          @{
+            version = $env:VERSION
+            notes = $releaseNotes -join "`n"
+            pub_date = (Get-Date).ToUniversalTime().ToString('o')
+            platforms = @{
+              'windows-x86_64' = $installer
+              'windows-x86_64-nsis' = $installer
+            }
+          } | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 $manifest
+
+          gh release create $env:GITHUB_REF_NAME $env:SETUP $signaturePath $manifest --draft --verify-tag --title "Radianite v$env:VERSION" --generate-notes
+          if ($LASTEXITCODE -ne 0) { throw 'Could not create the draft release' }

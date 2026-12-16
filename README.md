@@ -50,7 +50,13 @@ cargo run --manifest-path src-rs/Cargo.toml
 cargo run --manifest-path src-rs/Cargo.toml -- --mock
 ```
 
-The debug-only `--mock` flag cycles through sample match states. Use `--background` to start in the tray when a tray is available. The manual GitHub Actions build produces a Windows executable for testing. The desktop build uses Cargo. The website and OBS Browser Source have their own browser scripts.
+The debug-only `--mock` flag cycles through sample match states. Use `--background` to start in the tray when a tray is available. Blacksmith CI builds and smoke-tests a debug Windows x64 NSIS installer and uploads it alongside the executable. The desktop build uses Cargo. The website and OBS Browser Source have their own browser scripts.
+
+### Windows updates
+
+**Check for updates** is available from the dashboard and Settings. On Windows x64, **Install update** verifies the installer and its release version against Radianite’s built-in signing key, then starts the per-user installer and relaunches the app. Existing preferences are preserved.
+
+A version tag matching `src-rs/Cargo.toml` builds a draft release with the installer, its signature, and `latest.json`. Release signing uses the existing `TAURI_SIGNING_PRIVATE_KEY` and optional `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` repository secrets. Publishing the draft makes it available to the in-app updater.
 
 ## Website
 
