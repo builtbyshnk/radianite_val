@@ -32,3 +32,6 @@ discord-assets
 *.njsproj
 *.sln
 *.sw?
+
+# Cargo build output
+/target/

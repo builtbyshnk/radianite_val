@@ -6,7 +6,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-$metadata = cargo metadata --manifest-path src-rs/Cargo.toml --locked --no-deps --format-version 1 | ConvertFrom-Json
+$metadata = cargo metadata --locked --no-deps --format-version 1 | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0) { throw 'Could not read Cargo metadata' }
 $version = ($metadata.packages | Where-Object name -eq 'radianite').version
 if ($BuildProfile -eq 'release' -and $env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne "v$version") {
@@ -27,7 +27,7 @@ if ($BuildProfile -eq 'debug') {
   $suffix = '_debug'
 }
 $setup = Join-Path $env:RUNNER_TEMP "Radianite_${version}_windows_x64${suffix}.exe"
-& $nsis /WX @debugOptions "/DVERSION=$version" "/DAPP_EXE=$exe" "/DOUTPUT=$setup" src-rs/windows/installer.nsi
+& $nsis /WX @debugOptions "/DVERSION=$version" "/DAPP_EXE=$exe" "/DOUTPUT=$setup" windows/installer.nsi
 if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $setup -PathType Leaf)) {
   throw 'NSIS did not produce an installer'
 }

@@ -76,15 +76,15 @@ These instructions apply to the whole repository. If a deeper `AGENT.md` is adde
 ## Project Shape
 
 - Radianite is a native Rust desktop app built with GPUI and GPUI Kit.
-- The Cargo crate lives in `src-rs/`. Keep native UI code in `src-rs/src/dashboard.rs` and `src-rs/src/dashboard/`.
-- Keep Riot integration code under `src-rs/src/riot/`.
-- Keep native assets and UI translations in `src-rs/assets/` and `src-rs/translations/`. Tray and Discord translations live in `src-rs/locales/`.
-- The public website lives in `docs/`. The browser client for the OBS overlay lives in `src-rs/src/overlay/`.
+- The Cargo crate lives at the repository root. Keep native UI code in `src/dashboard.rs` and `src/dashboard/`.
+- Keep Riot integration code under `src/riot/`.
+- Keep native assets and UI translations in `assets/` and `translations/`. Tray and Discord translations live in `locales/`.
+- The public website lives in `docs/`. The browser client for the OBS overlay lives in `src/overlay/`.
 - CI lives in `.github/workflows/`.
 
 ## Build, Test, And Verify
 
-- Run the app with `cargo run --manifest-path src-rs/Cargo.toml`.
-- Use `cargo fmt --check`, `cargo clippy --locked -- -D warnings`, and `cargo test --locked` from `src-rs/`.
-- Commit dependency updates to `src-rs/Cargo.lock`. Treat Cargo target directories as generated output.
+- Run the app with `cargo run`.
+- Use `cargo fmt --check`, `cargo clippy --locked -- -D warnings`, and `cargo test --locked` from the repository root.
+- Commit dependency updates to `Cargo.lock`. Treat Cargo target directories as generated output.
 - Check website routing with `wrangler dev` when changing the website or its Cloudflare configuration.

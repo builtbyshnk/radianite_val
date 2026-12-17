@@ -8,10 +8,10 @@ The marketing website uses the same languages, with separate catalogs in `docs/l
 
 ## Add a locale
 
-1. Choose one of the pre-registered catalogs. If the language is not listed, add its metadata to `src-rs/translations/locale-registry.json`.
-2. For the interface, copy `src-rs/translations/ui/en-US.json` to `src-rs/translations/ui/<tag>.json` and translate the entries you can. Translate values only and preserve every `{{placeholder}}`.
-3. For tray and Rich Presence translations, copy the keys you are translating from `src-rs/locales/en-US.json` into the matching `{}` catalog. Preserve every `%{placeholder}`. RPC templates may reorder placeholders for natural grammar. Do not add empty values: missing Rust keys safely fall back to English.
+1. Choose one of the pre-registered catalogs. If the language is not listed, add its metadata to `translations/locale-registry.json`.
+2. For the interface, copy `translations/ui/en-US.json` to `translations/ui/<tag>.json` and translate the entries you can. Translate values only and preserve every `{{placeholder}}`.
+3. For tray and Rich Presence translations, copy the keys you are translating from `locales/en-US.json` into the matching `{}` catalog. Preserve every `%{placeholder}`. RPC templates may reorder placeholders for natural grammar. Do not add empty values: missing Rust keys safely fall back to English.
 4. Use `direction: "rtl"` for right-to-left languages. Run the app in that locale and check the dashboard, settings navigation, switches, dialog close button, and Discord preview.
-5. Add your name to `contributors`, then run `cargo test --locked --manifest-path src-rs/Cargo.toml`.
+5. Add your name to `contributors`, then run `cargo test --locked`.
 
 Only catalogs marked `ui: true` are selectable as app languages; `rpc: true` controls the separate Discord language list. Enable `ui` after adding the UI catalog and its tray translations. Empty or missing translation values display English. Locale metadata should use the language's native name, an English name, direction, and contributor names.

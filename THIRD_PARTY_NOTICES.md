@@ -17,19 +17,19 @@ licensed under [Creative Commons Attribution 4.0 International](https://creative
 The original icon paths are unchanged and packaged as SVG symbols for local use.
 Visible attribution is included in the website footer. The native dashboard
 also embeds selected unmodified Solar icon paths from `@solar-icons/svelte`
-2.3.3 in `src-rs/assets/solar/` under the same license.
+2.3.3 in `assets/solar/` under the same license.
 
-`src-rs/src/overlay/index.html` embeds the Solar Bold `gamepad`,
+`src/overlay/index.html` embeds the Solar Bold `gamepad`,
 `graph-up`, and `pulse` icon paths from `@solar-icons/svelte` 2.3.3 for the
 OBS overlay. The original icon paths are unchanged.
 
 ## Native desktop assets
 
-The GPUI Kit icons used by the dashboard come from the [Lucide icon set](https://lucide.dev/license). The desktop build embeds Latin subsets of Lexend and Source Code Pro under the SIL Open Font License. [Lexend license](src-rs/fonts/Lexend-OFL.txt), [Source Code Pro license](src-rs/fonts/SourceCodePro-OFL.txt).
+The GPUI Kit icons used by the dashboard come from the [Lucide icon set](https://lucide.dev/license). The desktop build embeds Latin subsets of Lexend and Source Code Pro under the SIL Open Font License. [Lexend license](fonts/Lexend-OFL.txt), [Source Code Pro license](fonts/SourceCodePro-OFL.txt).
 
 ## Discord brand assets
 
-`src-rs/assets/discord/discord-symbol-white.svg` and the white and black
+`assets/discord/discord-symbol-white.svg` and the white and black
 `discord-symbol-*.svg` files in `docs/assets/` are unmodified copies of the
 official Clyde symbols linked from [Discord's branding page](https://discord.com/branding).
 
@@ -43,7 +43,7 @@ Use the supplied artwork without recoloring, distortion, or redrawing.
 
 ## valorant-rpc community translations (MIT License)
 
-Portions of the Discord Rich Presence locale strings in `src-rs/locales/`
+Portions of the Discord Rich Presence locale strings in `locales/`
 (excluding `en-US.json`) are derived from community translations in:
 
 - [OGKushhh/ValorantRPC](https://github.com/OGKushhh/ValorantRPC) (maintained
@@ -52,7 +52,7 @@ Portions of the Discord Rich Presence locale strings in `src-rs/locales/`
   (original project, MIT License)
 
 Strings were adapted for Radianite's locale key format and `%{placeholder}`
-syntax. Radianite application code, UI translations in `src-rs/translations/ui/`,
+syntax. Radianite application code, UI translations in `translations/ui/`,
 and the English (`en-US`) RPC catalog are original Radianite work under GPLv3.
 
 Per-locale translator credits are listed in

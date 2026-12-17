@@ -24,31 +24,27 @@ jobs:
 
       - name: Cache Rust
         uses: swatinem/rust-cache@v2
-        with:
-          workspaces: "./src-rs -> target"
 
       - name: Verify Rust
-        working-directory: src-rs
         run: |
           cargo fmt --check
           cargo clippy --locked -- -D warnings
           cargo test --locked
 
       - name: Build the debug executable
-        working-directory: src-rs
         run: cargo build --locked
 
       - name: Build the debug NSIS installer
         id: installer
         shell: pwsh
-        run: ./src-rs/windows/build-installer.ps1 -BuildProfile debug
+        run: ./windows/build-installer.ps1 -BuildProfile debug
 
       - name: Smoke-test the debug installer
         shell: pwsh
         env:
           SETUP: ${{ steps.installer.outputs.setup }}
           EXE: ${{ steps.installer.outputs.exe }}
-        run: ./src-rs/windows/smoke-installer.ps1 -Setup $env:SETUP -Executable $env:EXE
+        run: ./windows/smoke-installer.ps1 -Setup $env:SETUP -Executable $env:EXE
 
       - name: Upload debug Windows artifacts
         uses: actions/upload-artifact@v6

@@ -23,24 +23,21 @@ jobs:
 
       - name: Cache Rust
         uses: swatinem/rust-cache@v2
-        with:
-          workspaces: "./src-rs -> target"
 
       - name: Build the native executable
-        working-directory: src-rs
         run: cargo build --release --locked
 
       - name: Build the per-user NSIS installer
         id: installer
         shell: pwsh
-        run: ./src-rs/windows/build-installer.ps1 -BuildProfile release
+        run: ./windows/build-installer.ps1 -BuildProfile release
 
       - name: Smoke-test the per-user installer
         shell: pwsh
         env:
           SETUP: ${{ steps.installer.outputs.setup }}
           EXE: ${{ steps.installer.outputs.exe }}
-        run: ./src-rs/windows/smoke-installer.ps1 -Setup $env:SETUP -Executable $env:EXE
+        run: ./windows/smoke-installer.ps1 -Setup $env:SETUP -Executable $env:EXE
 
       - name: Upload test build
         uses: actions/upload-artifact@v6
@@ -71,7 +68,7 @@ jobs:
           VERSION: ${{ steps.installer.outputs.version }}
           SETUP: ${{ steps.installer.outputs.setup }}
         run: |
-          cargo test --release --locked --manifest-path src-rs/Cargo.toml verifies_release_artifact_with_the_pinned_key -- --ignored
+          cargo test --release --locked verifies_release_artifact_with_the_pinned_key -- --ignored
           if ($LASTEXITCODE -ne 0) { throw 'The packaged update failed verification against the app key' }
 
           $signaturePath = "$env:SETUP.sig"

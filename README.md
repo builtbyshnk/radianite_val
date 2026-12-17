@@ -46,8 +46,8 @@ The window uses WebView2 on Windows and GTK/WebKitGTK 4.1 on Linux. On Linux, th
 Install stable Rust and the [GPUI Kit platform dependencies](https://github.com/longbridge/gpui-kit/blob/v1.0.0/website/docs/installation.md). On Fedora the X11 linker requires `libxkbcommon-x11-devel`. VALORANT integration is intended for Windows. Linux is useful for developing the native UI and exercising the mock data.
 
 ```bash
-cargo run --manifest-path src-rs/Cargo.toml
-cargo run --manifest-path src-rs/Cargo.toml -- --mock
+cargo run
+cargo run -- --mock
 ```
 
 The debug-only `--mock` flag cycles through sample match states. Use `--background` to start in the tray when a tray is available. Blacksmith CI builds and smoke-tests a debug Windows x64 NSIS installer and uploads it alongside the executable. The desktop build uses Cargo. The website and OBS Browser Source have their own browser scripts.
@@ -56,7 +56,7 @@ The debug-only `--mock` flag cycles through sample match states. Use `--backgrou
 
 **Check for updates** is available from the dashboard and Settings. On Windows x64, **Install update** verifies the installer and its release version against Radianite’s built-in signing key, then starts the per-user installer and relaunches the app. Existing preferences are preserved.
 
-A version tag matching `src-rs/Cargo.toml` builds a draft release with the installer, its signature, and `latest.json`. Release signing uses the existing `TAURI_SIGNING_PRIVATE_KEY` and optional `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` repository secrets. Publishing the draft makes it available to the in-app updater.
+A version tag matching `Cargo.toml` builds a draft release with the installer, its signature, and `latest.json`. Release signing uses the existing `TAURI_SIGNING_PRIVATE_KEY` and optional `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` repository secrets. Publishing the draft makes it available to the in-app updater.
 
 ## Website
 

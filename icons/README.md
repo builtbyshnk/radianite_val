@@ -24,7 +24,7 @@ Unused legacy mobile exports and the Vite/Tauri starter logos have been removed.
 The generator also exports SVG/ICO favicons for the frontend and website, a 32 px
 website favicon, a 180 px Apple touch icon, and the 1024 px Discord upload at
 `assets/branding/radianite.png`. The OBS overlay embeds the same Windows ICO.
-See [Discord upload instructions](../../assets/branding/README.md) for the
+See [Discord upload instructions](../assets/branding/README.md) for the
 `radianite` asset key and the separate Discord application-icon setting.
 
 See Microsoft's [icon design guidance](https://learn.microsoft.com/en-us/windows/apps/design/iconography/app-icon-design)
